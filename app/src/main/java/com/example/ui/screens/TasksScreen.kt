@@ -18,17 +18,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,14 +61,12 @@ import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.GlassTextField
+import com.example.ui.components.TelegramSearchBar
 import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.DarkGrey
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SoftWhite
+import com.example.ui.theme.TelegramBlue
 
 @Composable
 fun TasksScreen(
@@ -71,13 +76,24 @@ fun TasksScreen(
     actionBusy: Boolean,
     onSubmitTask: (TaskItem, String, String?) -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     val context = LocalContext.current
     val categories = remember { listOf("ALL", "DAILY", "SOCIAL", "SPECIAL", "FEATURED") }
     var selectedCategory by remember { mutableStateOf("ALL") }
+    var searchQuery by remember { mutableStateOf("") }
     var activeTaskForProof by remember { mutableStateOf<TaskItem?>(null) }
 
-    val filteredTasks = remember(tasks, selectedCategory) {
-        if (selectedCategory == "ALL") tasks else tasks.filter { it.category == selectedCategory }
+    val filteredTasks = remember(tasks, selectedCategory, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        tasks.filter { task ->
+            val matchesCategory = selectedCategory == "ALL" || task.category == selectedCategory
+            val matchesQuery = q.isEmpty() ||
+                task.title.lowercase().contains(q) ||
+                task.description.lowercase().contains(q) ||
+                task.instructions.lowercase().contains(q) ||
+                task.category.lowercase().contains(q)
+            matchesCategory && matchesQuery
+        }
     }
 
     val submissionMap = remember(submissions) {
@@ -88,45 +104,55 @@ fun TasksScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("tasks_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Column {
                 Text(
                     text = "Task Missions",
                     style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = DeepBlack
+                    color = colors.textPrimary
                 )
                 Text(
-                    text = "Complete tasks, submit proof, and earn verified coins upon admin approval.",
+                    text = "Complete verified missions and submit proof to earn coins.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = DarkGrey
+                    color = colors.textSecondary
                 )
             }
         }
 
+        // Telegram-Style Pill Search Bar
+        item(key = "search_bar", contentType = "search") {
+            TelegramSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search missions, tasks, or categories...",
+                testTagName = "tasks_search_bar"
+            )
+        }
+
         if (!settings.tasksEnabled) {
-            item(key = "tasks_disabled") {
-                GlassCard(accentGlow = DeepBlack) {
+            item(key = "tasks_disabled", contentType = "alert") {
+                GlassCard(accentGlow = colors.statusNegativeFg) {
                     Text(
                         text = "Task submissions are temporarily paused by administrators.",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = DeepBlack
+                        color = colors.statusNegativeFg
                     )
                 }
             }
         }
 
-        // Category Tabs
-        item(key = "category_chips") {
+        // Category Filter Pills
+        item(key = "category_chips", contentType = "chips") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(categories, key = { it }) { cat ->
+                items(categories, key = { it }, contentType = { "chip" }) { cat ->
                     val selected = cat == selectedCategory
                     val label = when (cat) {
                         "ALL" -> "All (${tasks.size})"
                         "DAILY" -> "Daily"
-                        "SOCIAL" -> "Social Media"
+                        "SOCIAL" -> "Social"
                         "SPECIAL" -> "Special"
                         "FEATURED" -> "Featured"
                         else -> cat
@@ -134,14 +160,14 @@ fun TasksScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (selected) ElectricBlue else PureWhite)
+                            .background(if (selected) TelegramBlue else colors.cardSurface)
                             .border(
                                 1.dp,
-                                if (selected) ElectricBlue else BorderGrey,
+                                if (selected) TelegramBlue else colors.border,
                                 RoundedCornerShape(50)
                             )
                             .clickable { selectedCategory = cat }
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
                             .testTag("task_category_$cat")
                     ) {
                         Text(
@@ -149,7 +175,7 @@ fun TasksScreen(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (selected) PureWhite else DarkGrey
+                            color = if (selected) PureWhite else colors.textSecondary
                         )
                     }
                 }
@@ -157,20 +183,30 @@ fun TasksScreen(
         }
 
         if (filteredTasks.isEmpty()) {
-            item(key = "empty_tasks") {
+            item(key = "empty_tasks", contentType = "empty") {
                 GlassEmptyState(
                     icon = Icons.Rounded.TaskAlt,
-                    title = "No Tasks in This Category",
-                    message = "Switch categories or check back soon for new admin-published missions."
+                    title = if (searchQuery.isNotBlank()) "No Matching Missions" else "No Tasks in This Category",
+                    message = if (searchQuery.isNotBlank()) {
+                        "Try clearing your search filter to see all available missions."
+                    } else {
+                        "Switch categories or check back soon for new admin-published missions."
+                    }
                 )
             }
         } else {
-            items(filteredTasks, key = { it.id }) { task ->
+            items(filteredTasks, key = { it.id }, contentType = { "task_card" }) { task ->
                 val submission = submissionMap[task.id]
                 val slotsFull = task.currentCompletions >= task.maxCompletions
+                val taskIcon = when (task.category.uppercase()) {
+                    "SOCIAL" -> Icons.Rounded.Public
+                    "FEATURED" -> Icons.Rounded.Star
+                    "SPECIAL" -> Icons.Rounded.Bolt
+                    else -> Icons.Rounded.TaskAlt
+                }
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    accentGlow = if (task.category == "FEATURED" || task.category == "DAILY") ElectricBlue else BorderGrey
+                    accentGlow = if (task.category == "FEATURED" || task.category == "DAILY") TelegramBlue else BorderGrey
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -178,61 +214,92 @@ fun TasksScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accentTint)
+                                        .border(1.dp, colors.accentBorder, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = taskIcon,
+                                        contentDescription = task.category,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 GlassStatusPill(label = task.category, statusType = task.category)
                                 if (submission != null) {
                                     GlassStatusPill(label = submission.status, statusType = submission.status)
                                 }
                             }
-                            Text(
-                                text = "+${task.rewardCoins} COINS",
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = ElectricBlue
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.accentTint)
+                                    .border(1.dp, colors.accentBorder, RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "+${task.rewardCoins} Coins",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = colors.accent
+                                )
+                            }
                         }
+
                         Spacer(Modifier.height(10.dp))
+
                         Text(
                             text = task.title,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = DeepBlack
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.textPrimary
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = task.description,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = DarkGrey
+                            color = colors.textSecondary
                         )
+
                         Spacer(Modifier.height(10.dp))
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(SoftWhite)
-                                .border(1.dp, BorderGrey, RoundedCornerShape(12.dp))
+                                .background(colors.subtleSurface)
+                                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
                             Column {
                                 Text(
                                     text = "INSTRUCTIONS",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = ElectricBlue
+                                    color = colors.accent
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = task.instructions,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = DeepBlack
+                                    color = colors.textPrimary
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
+
                         Text(
                             text = "Completions: ${task.currentCompletions} / ${task.maxCompletions}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MutedGrey
+                            color = colors.textMuted
                         )
 
                         if (submission != null) {
@@ -241,22 +308,22 @@ fun TasksScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(SoftWhite)
-                                    .border(1.dp, BorderGrey, RoundedCornerShape(12.dp))
+                                    .background(colors.inputSurface)
+                                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                                     .padding(10.dp)
                             ) {
                                 Column {
                                     Text(
                                         text = "Submitted Proof: ${submission.proofText}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = DarkGrey
+                                        color = colors.textSecondary
                                     )
                                     if (!submission.adminNote.isNullOrBlank()) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = "Admin Note: ${submission.adminNote}",
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = ElectricBlue
+                                            color = colors.accent
                                         )
                                     }
                                 }
@@ -264,6 +331,7 @@ fun TasksScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -275,7 +343,7 @@ fun TasksScreen(
                                 GlassSecondaryButton(
                                     text = "Open Link",
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    accentColor = DeepBlack,
+                                    accentColor = colors.textPrimary,
                                     testTagName = "open_task_link_${task.id}",
                                     onClick = {
                                         runCatching {
@@ -294,6 +362,7 @@ fun TasksScreen(
                                 },
                                 icon = if (submission != null) Icons.Rounded.CheckCircle else Icons.Rounded.Send,
                                 enabled = submission == null && !slotsFull && settings.tasksEnabled && !actionBusy,
+                                pillShape = true,
                                 testTagName = "complete_task_${task.id}",
                                 onClick = { activeTaskForProof = task },
                                 modifier = Modifier.weight(1.4f)
@@ -325,6 +394,7 @@ private fun SubmitTaskProofDialog(
     onDismiss: () -> Unit,
     onSubmit: (String, String?) -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     var proofText by remember { mutableStateOf("") }
     var proofUrl by remember { mutableStateOf("") }
     var selectedImageLabel by remember { mutableStateOf<String?>(null) }
@@ -343,20 +413,20 @@ private fun SubmitTaskProofDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
-        titleContentColor = DeepBlack,
-        textContentColor = DarkGrey,
+        containerColor = colors.cardElevated,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
         title = {
             Column {
                 Text(
                     "Submit Task Proof",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = DeepBlack
+                    color = colors.textPrimary
                 )
                 Text(
                     "${task.title} (+${task.rewardCoins} coins)",
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = ElectricBlue
+                    color = colors.accent
                 )
             }
         },
@@ -381,7 +451,7 @@ private fun SubmitTaskProofDialog(
                 GlassSecondaryButton(
                     text = if (selectedImageLabel != null) "Attached: $selectedImageLabel" else "Attach Proof Screenshot (Photo Picker)",
                     icon = Icons.Rounded.AddPhotoAlternate,
-                    accentColor = ElectricBlue,
+                    accentColor = TelegramBlue,
                     testTagName = "attach_proof_photo_button",
                     onClick = {
                         photoPickerLauncher.launch(
@@ -393,7 +463,7 @@ private fun SubmitTaskProofDialog(
                 Text(
                     text = "Duplicate proofs are automatically fingerprinted and rejected.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedGrey
+                    color = colors.textMuted
                 )
             }
         },
@@ -405,12 +475,12 @@ private fun SubmitTaskProofDialog(
                 },
                 modifier = Modifier.testTag("confirm_submit_proof_button")
             ) {
-                Text("Submit Proof", color = ElectricBlue, fontWeight = FontWeight.Bold)
+                Text("Submit Proof", color = colors.accent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DarkGrey)
+                Text("Cancel", color = colors.textSecondary)
             }
         }
     )

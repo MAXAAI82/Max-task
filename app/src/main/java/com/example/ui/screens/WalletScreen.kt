@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,10 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.AdClaim
 import com.example.data.model.AppSettings
 import com.example.data.model.RedeemRedemption
@@ -57,16 +63,16 @@ import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.GlassTextField
-import com.example.ui.theme.BorderBlueSubtle
-import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.BorderGreyStrong
-import com.example.ui.theme.DarkGrey
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.IceBlueTint
-import com.example.ui.theme.MutedGrey
+import com.example.ui.components.TelegramSearchBar
+import com.example.ui.theme.MaxTaskTheme
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SoftWhite
+import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.SkyBlueSoft
+import com.example.ui.theme.TelegramBlue
+import com.example.ui.theme.VaultBlueEnd
+import com.example.ui.theme.VaultNavyMid
+import com.example.ui.theme.VaultNavyStart
 import com.example.viewmodel.WalletSuccessEvent
 
 @Composable
@@ -84,9 +90,11 @@ fun WalletScreen(
     onRequestWithdrawal: (upiId: String, amountText: String) -> Unit,
     onDismissSuccessEvent: () -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     val clipboard = LocalClipboardManager.current
     var activeTab by remember { mutableStateOf("UPI") } // UPI, REDEEM, LEDGER
     var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, CREDIT, DEBIT
+    var searchQuery by remember { mutableStateOf("") }
 
     var redeemCodeInput by remember { mutableStateOf("") }
     var upiId by remember { mutableStateOf("") }
@@ -125,11 +133,30 @@ fun WalletScreen(
         codeFormatValid &&
         !actionBusy
 
-    val filteredTransactions = remember(transactions, ledgerFilter) {
-        when (ledgerFilter) {
-            "CREDIT" -> transactions.filter { it.direction.equals("CREDIT", ignoreCase = true) }
-            "DEBIT" -> transactions.filter { it.direction.equals("DEBIT", ignoreCase = true) }
-            else -> transactions
+    val q = searchQuery.trim().lowercase()
+    val filteredWithdrawals = remember(withdrawals, q) {
+        if (q.isEmpty()) withdrawals else withdrawals.filter {
+            it.upiId.lowercase().contains(q) ||
+                it.status.lowercase().contains(q) ||
+                (it.paymentReference?.lowercase()?.contains(q) == true)
+        }
+    }
+    val filteredRedemptions = remember(redemptions, q) {
+        if (q.isEmpty()) redemptions else redemptions.filter {
+            it.code.lowercase().contains(q)
+        }
+    }
+    val filteredTransactions = remember(transactions, ledgerFilter, q) {
+        transactions.filter { tx ->
+            val matchesDir = when (ledgerFilter) {
+                "CREDIT" -> tx.direction.equals("CREDIT", ignoreCase = true)
+                "DEBIT" -> tx.direction.equals("DEBIT", ignoreCase = true)
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() ||
+                tx.title.lowercase().contains(q) ||
+                tx.type.lowercase().contains(q)
+            matchesDir && matchesQuery
         }
     }
 
@@ -137,32 +164,61 @@ fun WalletScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("wallet_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Column {
                 Text(
                     text = "Max Task Wallet",
                     style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = DeepBlack
+                    color = colors.textPrimary
                 )
                 Text(
                     text = "Server-verified balances, redeem codes & UPI payouts",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = DarkGrey
+                    color = colors.textSecondary
                 )
             }
         }
 
-        // Balance Overview Card
-        item(key = "wallet_summary") {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                elevated = true,
-                accentGlow = ElectricBlue
+        // Telegram-Style Pill Search Bar
+        item(key = "wallet_search_bar", contentType = "search") {
+            TelegramSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search history, UPI handles, or promo codes...",
+                testTagName = "wallet_search_bar"
+            )
+        }
+
+        // High-Contrast Modern Vault Summary Card
+        item(key = "wallet_summary", contentType = "vault_summary") {
+            val heroShape = RoundedCornerShape(24.dp)
+            Surface(
+                shape = heroShape,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(TelegramBlue.copy(alpha = 0.65f), RoyalBlue.copy(alpha = 0.35f))
+                    )
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        shape = heroShape
+                        clip = true
+                    }
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(listOf(VaultNavyStart, VaultNavyMid, VaultBlueEnd))
+                        )
+                        .padding(20.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -170,36 +226,51 @@ fun WalletScreen(
                     ) {
                         Text(
                             text = "AVAILABLE BALANCE",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = ElectricBlue
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = PureWhite.copy(alpha = 0.78f)
                         )
                         if (reserved > 0L) {
-                            GlassStatusPill(label = "$reserved RESERVED", statusType = "PROCESSING")
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(PureWhite.copy(alpha = 0.16f))
+                                    .border(1.dp, SkyBlueSoft.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "$reserved RESERVED",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = PureWhite
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    CoinValueText(coins = available, fontSizeSp = 34, color = DeepBlack)
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(8.dp))
+                    CoinValueText(coins = available, fontSizeSp = 34, color = PureWhite)
+                    Spacer(Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        WalletStatTile(
+                        WalletHeroTile(
                             label = "Total Earned",
-                            value = "$totalEarned",
-                            accent = ElectricBlue,
+                            value = "%,d".format(totalEarned),
                             modifier = Modifier.weight(1f)
                         )
-                        WalletStatTile(
+                        WalletHeroTile(
                             label = "Reserved",
-                            value = "$reserved",
-                            accent = if (reserved > 0L) ElectricBlue else DeepBlack,
+                            value = "%,d".format(reserved),
                             modifier = Modifier.weight(1f)
                         )
-                        WalletStatTile(
+                        WalletHeroTile(
                             label = "Pending",
-                            value = "$pendingRewards",
-                            accent = DeepBlack,
+                            value = "%,d".format(pendingRewards),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -208,14 +279,19 @@ fun WalletScreen(
         }
 
         // Mode Switcher Pills: UPI Withdrawal | Redeem Code | Ledger
-        item(key = "wallet_mode_tabs") {
+        item(key = "wallet_mode_tabs", contentType = "mode_tabs") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.cardSurface)
+                    .border(1.dp, colors.border, RoundedCornerShape(50))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(
                     Triple("UPI", "UPI Cash", "wallet_tab_upi"),
-                    Triple("REDEEM", "Redeem Code", "wallet_tab_redeem"),
+                    Triple("REDEEM", "Redeem", "wallet_tab_redeem"),
                     Triple("LEDGER", "Ledger", "wallet_tab_ledger")
                 ).forEach { (id, label, tag) ->
                     val selected = activeTab == id
@@ -223,15 +299,10 @@ fun WalletScreen(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) ElectricBlue else PureWhite)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) ElectricBlue else BorderGrey,
-                                shape = RoundedCornerShape(14.dp)
-                            )
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) TelegramBlue else Color.Transparent)
                             .clickable { activeTab = id }
-                            .padding(vertical = 12.dp)
+                            .padding(vertical = 10.dp)
                             .testTag(tag)
                     ) {
                         Text(
@@ -239,7 +310,7 @@ fun WalletScreen(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                             ),
-                            color = if (selected) PureWhite else DeepBlack,
+                            color = if (selected) PureWhite else colors.textSecondary,
                             maxLines = 1
                         )
                     }
@@ -249,10 +320,10 @@ fun WalletScreen(
 
         when (activeTab) {
             "UPI" -> {
-                item(key = "upi_withdrawal_form") {
+                item(key = "upi_withdrawal_form", contentType = "upi_form") {
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        accentGlow = ElectricBlue
+                        accentGlow = TelegramBlue
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -266,7 +337,7 @@ fun WalletScreen(
                                 Text(
                                     text = "UPI Cash Withdrawal",
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = DeepBlack
+                                    color = colors.textPrimary
                                 )
                                 GlassStatusPill(
                                     label = if (settings.withdrawalsEnabled) "OPEN" else "PAUSED",
@@ -274,42 +345,40 @@ fun WalletScreen(
                                 )
                             }
 
-                            // Admin-configured Limits Bar
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(IceBlueTint)
-                                    .border(1.dp, BorderBlueSubtle, RoundedCornerShape(12.dp))
+                                    .background(colors.accentTint)
+                                    .border(1.dp, colors.accentBorder, RoundedCornerShape(12.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = "Min: ${settings.minWithdrawalCoins} coins",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = ElectricBlue
+                                    color = colors.accent
                                 )
                                 Text(
                                     text = "Max: $maxAllowedBySettings coins",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = DeepBlack
+                                    color = colors.textPrimary
                                 )
                             }
 
-                            // Withdrawal Rules & Honest Manual Verification Notice
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(SoftWhite)
-                                    .border(1.dp, BorderGrey, RoundedCornerShape(12.dp))
+                                    .background(colors.subtleSurface)
+                                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Info,
                                     contentDescription = "Withdrawal Rules",
-                                    tint = ElectricBlue,
+                                    tint = colors.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -318,7 +387,7 @@ fun WalletScreen(
                                         "Coins are reserved on submission. Payouts are verified and transferred manually via UPI by admin; rejected requests are refunded automatically."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = DarkGrey
+                                    color = colors.textSecondary
                                 )
                             }
 
@@ -327,22 +396,22 @@ fun WalletScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(SoftWhite)
-                                        .border(1.dp, DeepBlack, RoundedCornerShape(12.dp))
+                                        .background(colors.statusWarningBg)
+                                        .border(1.dp, colors.statusWarningFg.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Lock,
                                         contentDescription = "Active request in progress",
-                                        tint = DeepBlack,
+                                        tint = colors.statusWarningFg,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = "You already have an active UPI withdrawal in progress. Wait until it is Paid or Rejected before submitting another.",
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = DeepBlack
+                                        color = colors.textPrimary
                                     )
                                 }
                             }
@@ -365,7 +434,6 @@ fun WalletScreen(
                                 testTagName = "withdrawal_amount_input"
                             )
 
-                            // Quick Fill Chips
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val presets = listOf(
                                     "Min" to settings.minWithdrawalCoins,
@@ -375,24 +443,23 @@ fun WalletScreen(
                                 presets.forEach { (label, value) ->
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(IceBlueTint)
-                                            .border(1.dp, BorderBlueSubtle, RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colors.accentTint)
+                                            .border(1.dp, colors.accentBorder, RoundedCornerShape(50))
                                             .clickable {
                                                 if (value > 0L) amountText = value.toString()
                                             }
-                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
                                     ) {
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = ElectricBlue
+                                            color = colors.accent
                                         )
                                     }
                                 }
                             }
 
-                            // Validation Feedback
                             val validationError = when {
                                 upiId.isNotBlank() && !upiValid ->
                                     "Enter a valid UPI handle (e.g. username@okicici or mobile@ybl)."
@@ -408,7 +475,7 @@ fun WalletScreen(
                                 Text(
                                     text = validationError,
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = DeepBlack
+                                    color = colors.statusNegativeFg
                                 )
                             }
 
@@ -421,6 +488,7 @@ fun WalletScreen(
                                 icon = Icons.Rounded.Send,
                                 enabled = canSubmitWithdrawal,
                                 loading = actionBusy,
+                                pillShape = true,
                                 testTagName = "submit_withdrawal_button",
                                 onClick = {
                                     onRequestWithdrawal(upiId.trim(), amountText.trim())
@@ -432,34 +500,34 @@ fun WalletScreen(
                     }
                 }
 
-                item(key = "withdrawal_history_header") {
+                item(key = "withdrawal_history_header", contentType = "section_header") {
                     GlassSectionHeader(
                         title = "UPI Withdrawal History",
-                        subtitle = "${withdrawals.size} payout requests"
+                        subtitle = "${filteredWithdrawals.size} payout requests"
                     )
                 }
 
-                if (withdrawals.isEmpty()) {
-                    item(key = "withdrawal_history_empty") {
+                if (filteredWithdrawals.isEmpty()) {
+                    item(key = "withdrawal_history_empty", contentType = "empty") {
                         GlassEmptyState(
                             icon = Icons.Rounded.CurrencyRupee,
-                            title = "No Withdrawal Requests Yet",
-                            message = "Once your available balance reaches ${settings.minWithdrawalCoins} coins, submit a UPI request above."
+                            title = if (q.isNotEmpty()) "No Matching Withdrawals" else "No Withdrawal Requests Yet",
+                            message = if (q.isNotEmpty()) "Try a different search term." else "Once your available balance reaches ${settings.minWithdrawalCoins} coins, submit a UPI request above."
                         )
                     }
                 } else {
-                    items(withdrawals, key = { it.id }) { wd ->
+                    items(filteredWithdrawals, key = { it.id }, contentType = { "withdrawal" }) { wd ->
                         WithdrawalHistoryCard(wd)
                     }
                 }
             }
 
             "REDEEM" -> {
-                item(key = "redeem_code_card") {
+                item(key = "redeem_code_card", contentType = "redeem_form") {
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         elevated = true,
-                        accentGlow = ElectricBlue
+                        accentGlow = TelegramBlue
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -474,14 +542,14 @@ fun WalletScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Redeem,
                                         contentDescription = "Redeem Code",
-                                        tint = ElectricBlue,
+                                        tint = colors.accent,
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = "Redeem Promo Code",
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = DeepBlack
+                                        color = colors.textPrimary
                                     )
                                 }
                                 GlassStatusPill(
@@ -493,7 +561,7 @@ fun WalletScreen(
                             Text(
                                 text = "Enter an official MAX TASK redeem code to verify and credit coins straight to your wallet.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = DarkGrey
+                                color = colors.textSecondary
                             )
 
                             GlassTextField(
@@ -516,7 +584,7 @@ fun WalletScreen(
                                 GlassSecondaryButton(
                                     text = "Paste",
                                     icon = Icons.Rounded.ContentPaste,
-                                    accentColor = DeepBlack,
+                                    accentColor = colors.textPrimary,
                                     enabled = !actionBusy,
                                     testTagName = "redeem_paste_button",
                                     onClick = {
@@ -534,6 +602,7 @@ fun WalletScreen(
                                     icon = Icons.Rounded.ConfirmationNumber,
                                     enabled = canRedeem,
                                     loading = actionBusy,
+                                    pillShape = true,
                                     testTagName = "redeem_code_submit_button",
                                     onClick = {
                                         onRedeemCode(cleanedCode)
@@ -547,44 +616,44 @@ fun WalletScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(SoftWhite)
-                                    .border(1.dp, BorderGrey, RoundedCornerShape(10.dp))
+                                    .background(colors.subtleSurface)
+                                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                     .padding(10.dp)
                             ) {
                                 Text(
                                     text = "Server-side verification enforced • Limit 1 redemption per account per code • Expired or depleted codes are automatically rejected.",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MutedGrey
+                                    color = colors.textMuted
                                 )
                             }
                         }
                     }
                 }
 
-                item(key = "redeem_history_header") {
+                item(key = "redeem_history_header", contentType = "section_header") {
                     GlassSectionHeader(
                         title = "Redeem History",
-                        subtitle = "${redemptions.size} codes claimed"
+                        subtitle = "${filteredRedemptions.size} codes claimed"
                     )
                 }
 
-                if (redemptions.isEmpty()) {
-                    item(key = "redeem_history_empty") {
+                if (filteredRedemptions.isEmpty()) {
+                    item(key = "redeem_history_empty", contentType = "empty") {
                         GlassEmptyState(
                             icon = Icons.Rounded.ConfirmationNumber,
-                            title = "No Codes Redeemed Yet",
-                            message = "Valid promo codes you claim will appear here with instant coin credit records."
+                            title = if (q.isNotEmpty()) "No Matching Codes" else "No Codes Redeemed Yet",
+                            message = if (q.isNotEmpty()) "Try clearing your search query." else "Valid promo codes you claim will appear here with instant coin credit records."
                         )
                     }
                 } else {
-                    items(redemptions, key = { it.id }) { item ->
+                    items(filteredRedemptions, key = { it.id }, contentType = { "redemption" }) { item ->
                         RedeemHistoryCard(item)
                     }
                 }
             }
 
             "LEDGER" -> {
-                item(key = "tx_history_header") {
+                item(key = "tx_history_header", contentType = "ledger_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GlassSectionHeader(
                             title = "Transaction Ledger",
@@ -596,14 +665,14 @@ fun WalletScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (selected) ElectricBlue else PureWhite)
+                                        .background(if (selected) TelegramBlue else colors.cardSurface)
                                         .border(
                                             1.dp,
-                                            if (selected) ElectricBlue else BorderGreyStrong,
+                                            if (selected) TelegramBlue else colors.border,
                                             RoundedCornerShape(50)
                                         )
                                         .clickable { ledgerFilter = id }
-                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                        .padding(horizontal = 16.dp, vertical = 7.dp)
                                         .testTag("ledger_filter_$id")
                                 ) {
                                     Text(
@@ -611,7 +680,7 @@ fun WalletScreen(
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         ),
-                                        color = if (selected) PureWhite else DarkGrey
+                                        color = if (selected) PureWhite else colors.textSecondary
                                     )
                                 }
                             }
@@ -620,15 +689,15 @@ fun WalletScreen(
                 }
 
                 if (filteredTransactions.isEmpty()) {
-                    item(key = "tx_history_empty") {
+                    item(key = "tx_history_empty", contentType = "empty") {
                         GlassEmptyState(
                             icon = Icons.Rounded.ReceiptLong,
-                            title = "Ledger Empty",
-                            message = "Redeemed codes, approved tasks, verified ad rewards, referral bonuses, and UPI withdrawals appear here."
+                            title = if (q.isNotEmpty()) "No Matching Transactions" else "Ledger Empty",
+                            message = if (q.isNotEmpty()) "Try searching for another keyword." else "Redeemed codes, approved tasks, verified ad rewards, referral bonuses, and UPI withdrawals appear here."
                         )
                     }
                 } else {
-                    items(filteredTransactions, key = { it.id }) { tx ->
+                    items(filteredTransactions, key = { it.id }, contentType = { "transaction" }) { tx ->
                         TransactionRowCard(tx)
                     }
                 }
@@ -640,6 +709,37 @@ fun WalletScreen(
         WalletSuccessDialog(
             event = successEvent,
             onDismiss = onDismissSuccessEvent
+        )
+    }
+}
+
+@Composable
+private fun WalletHeroTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(PureWhite.copy(alpha = 0.10f))
+            .border(1.dp, PureWhite.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = PureWhite.copy(alpha = 0.80f),
+            maxLines = 1
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = value,
+            fontFamily = MonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = PureWhite,
+            maxLines = 1
         )
     }
 }

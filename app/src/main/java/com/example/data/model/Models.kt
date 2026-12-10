@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -10,6 +11,7 @@ const val DEFAULT_ADMOB_APP_ID = "ca-app-pub-2737340319782301~5895687759"
 const val DEFAULT_REWARDED_AD_UNIT_ID = "ca-app-pub-2737340319782301/6812862804"
 const val DEFAULT_TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -33,6 +35,7 @@ data class UserProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class AppSettings(
@@ -69,6 +72,7 @@ data class AppSettings(
     }
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class AdminSecurityConfig(
@@ -81,6 +85,7 @@ data class AdminSecurityConfig(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class TaskItem(
@@ -98,6 +103,7 @@ data class TaskItem(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class TaskSubmission(
@@ -117,6 +123,7 @@ data class TaskSubmission(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class AdClaim(
@@ -132,6 +139,7 @@ data class AdClaim(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class ReferralRecord(
@@ -146,6 +154,7 @@ data class ReferralRecord(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class RedeemCode(
@@ -165,6 +174,7 @@ data class RedeemCode(
         get() = (maxUses - usedCount).coerceAtLeast(0L)
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class RedeemRedemption(
@@ -177,6 +187,7 @@ data class RedeemRedemption(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class WithdrawalRequest(
@@ -196,6 +207,7 @@ data class WithdrawalRequest(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class WalletTransaction(
@@ -209,6 +221,7 @@ data class WalletTransaction(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class PromoBanner(
@@ -226,6 +239,7 @@ data class PromoBanner(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class UserNotification(
@@ -237,6 +251,7 @@ data class UserNotification(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class Announcement(
@@ -248,8 +263,11 @@ data class Announcement(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
+    @Immutable
     data class Success<T>(val data: T) : UiState<T>
+    @Immutable
     data class Error(val message: String) : UiState<Nothing>
 }

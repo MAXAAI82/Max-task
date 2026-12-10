@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,15 +59,11 @@ import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.DarkGrey
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlueSoft
-import com.example.ui.theme.SoftWhite
-import com.example.ui.theme.SurfaceGrey
+import com.example.ui.theme.TelegramBlue
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -77,6 +77,7 @@ fun AdsScreen(
     onPreloadAd: () -> Unit,
     onWatchAd: (Activity) -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     val context = LocalContext.current
     val activity = context as? Activity
 
@@ -86,7 +87,11 @@ fun AdsScreen(
     val completedToday = todayClaims.size
     val dailyLimit = settings.dailyAdLimit.toInt().coerceAtLeast(1)
     val remainingToday = (dailyLimit - completedToday).coerceAtLeast(0)
-    val progress = (completedToday.toFloat() / dailyLimit.toFloat()).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = (completedToday.toFloat() / dailyLimit.toFloat()).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "ads_ring_progress"
+    )
     val effectiveUnitId = settings.effectiveRewardedAdUnitId()
     val isTestUnit = settings.admobTestMode || effectiveUnitId == DEFAULT_TEST_REWARDED_AD_UNIT_ID
 
@@ -102,10 +107,10 @@ fun AdsScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("ads_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -115,12 +120,12 @@ fun AdsScreen(
                     Text(
                         text = "Daily Rewarded Ads",
                         style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                        color = DeepBlack
+                        color = colors.textPrimary
                     )
                     Text(
-                        text = "Powered by Google AdMob Rewarded SDK",
+                        text = "Instant wallet credit on completion",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = DarkGrey
+                        color = colors.textSecondary
                     )
                 }
                 GlassStatusPill(
@@ -131,11 +136,11 @@ fun AdsScreen(
         }
 
         // Main Progress Gauge Card
-        item(key = "ads_gauge_card") {
+        item(key = "ads_gauge_card", contentType = "gauge") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 elevated = true,
-                accentGlow = ElectricBlue
+                accentGlow = TelegramBlue
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -145,12 +150,13 @@ fun AdsScreen(
                         modifier = Modifier.size(176.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val trackColor = colors.subtleSurface
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val strokeWidth = 14.dp.toPx()
                             val inset = strokeWidth / 2f
                             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                             drawArc(
-                                color = SurfaceGrey,
+                                color = trackColor,
                                 startAngle = 0f,
                                 sweepAngle = 360f,
                                 useCenter = false,
@@ -160,10 +166,10 @@ fun AdsScreen(
                             )
                             drawArc(
                                 brush = Brush.sweepGradient(
-                                    listOf(ElectricBlue, SkyBlueSoft, RoyalBlue, ElectricBlue)
+                                    listOf(TelegramBlue, SkyBlueSoft, RoyalBlue, TelegramBlue)
                                 ),
                                 startAngle = -90f,
-                                sweepAngle = 360f * progress,
+                                sweepAngle = 360f * animatedProgress,
                                 useCenter = false,
                                 topLeft = Offset(inset, inset),
                                 size = arcSize,
@@ -176,39 +182,38 @@ fun AdsScreen(
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 30.sp,
-                                color = DeepBlack
+                                color = colors.textPrimary
                             )
                             Text(
                                 text = "$remainingToday remaining",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = DarkGrey
+                                color = colors.textSecondary
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "+${settings.rewardPerAd} coins / ad",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ElectricBlue
+                                color = colors.accent
                             )
                         }
                     }
 
                     Spacer(Modifier.height(16.dp))
 
-                    // Ad SDK Status Bar
                     val (statusText, statusColor) = when {
-                        !settings.adsEnabled -> "Daily ads are currently paused by admin" to DeepBlack
-                        remainingToday == 0 -> "Daily limit complete! Resets automatically at 00:00 UTC" to ElectricBlue
-                        adLoadState is RewardedAdLoadState.Loading -> "Loading verified AdMob Rewarded Ad..." to DarkGrey
-                        adLoadState is RewardedAdLoadState.Ready -> "Rewarded Ad Ready — watch to completion to earn" to ElectricBlue
-                        adLoadState is RewardedAdLoadState.Unavailable -> adLoadState.reason to DeepBlack
-                        else -> "Tap Reload Ad to fetch a Google AdMob Rewarded Ad" to DarkGrey
+                        !settings.adsEnabled -> "Daily ads are currently paused by admin" to colors.statusNegativeFg
+                        remainingToday == 0 -> "Daily limit complete! Resets automatically at 00:00 UTC" to colors.statusPositiveFg
+                        adLoadState is RewardedAdLoadState.Loading -> "Loading verified AdMob Rewarded Ad..." to colors.textSecondary
+                        adLoadState is RewardedAdLoadState.Ready -> "Rewarded Ad Ready — watch to completion to earn" to colors.accent
+                        adLoadState is RewardedAdLoadState.Unavailable -> adLoadState.reason to colors.statusWarningFg
+                        else -> "Tap Reload Ad to fetch a Google AdMob Rewarded Ad" to colors.textSecondary
                     }
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SoftWhite)
+                            .background(colors.inputSurface)
                             .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                             .padding(12.dp)
                     ) {
@@ -238,6 +243,7 @@ fun AdsScreen(
                             adLoadState is RewardedAdLoadState.Ready &&
                             activity != null &&
                             !actionBusy,
+                        pillShape = true,
                         testTagName = "watch_rewarded_ad_button",
                         onClick = {
                             if (activity != null) {
@@ -252,7 +258,7 @@ fun AdsScreen(
                     GlassSecondaryButton(
                         text = "Reload AdMob Inventory",
                         icon = Icons.Rounded.Refresh,
-                        accentColor = ElectricBlue,
+                        accentColor = TelegramBlue,
                         enabled = settings.adsEnabled && remainingToday > 0 && adLoadState !is RewardedAdLoadState.Loading,
                         testTagName = "reload_ad_button",
                         onClick = onPreloadAd,
@@ -262,14 +268,14 @@ fun AdsScreen(
             }
         }
 
-        // Anti-Fraud & Server Verification Transparency Card
-        item(key = "ad_security_info") {
+        // Instant Auto-Credit Transparency Card
+        item(key = "ad_security_info", contentType = "info") {
             GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = BorderGrey) {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(
                         imageVector = Icons.Rounded.Verified,
                         contentDescription = null,
-                        tint = ElectricBlue,
+                        tint = colors.accent,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(10.dp))
@@ -277,13 +283,13 @@ fun AdsScreen(
                         Text(
                             text = "Instant AdMob Reward Verification",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = DeepBlack
+                            color = colors.textPrimary
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Coins are credited immediately to your wallet upon Google AdMob's OnUserEarnedReward callback. Each daily slot (${todayDateKey}) uses a deterministic ID to enforce your daily limit and block duplicate claims. Mode: ${if (isTestUnit) "Development Test Mode" else "Live AdMob"} • Placement: ${settings.adPlacement} • Cooldown: ${settings.adFrequencyMinutes} min.",
+                            text = "Coins are credited immediately to your wallet upon Google AdMob's OnUserEarnedReward callback. Each daily slot (${todayDateKey}) uses a deterministic ID to enforce your daily limit and block duplicate claims.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = DarkGrey
+                            color = colors.textSecondary
                         )
                     }
                 }
@@ -291,7 +297,7 @@ fun AdsScreen(
         }
 
         // Daily Ad History
-        item(key = "ad_history_header") {
+        item(key = "ad_history_header", contentType = "section_header") {
             GlassSectionHeader(
                 title = "Daily Ad Earning History",
                 subtitle = "${adClaims.size} total verified ad sessions"
@@ -299,7 +305,7 @@ fun AdsScreen(
         }
 
         if (adClaims.isEmpty()) {
-            item(key = "ad_history_empty") {
+            item(key = "ad_history_empty", contentType = "empty") {
                 GlassEmptyState(
                     icon = Icons.Rounded.History,
                     title = "No Completed Ads Yet",
@@ -307,7 +313,7 @@ fun AdsScreen(
                 )
             }
         } else {
-            items(adClaims, key = { it.id }) { claim ->
+            items(adClaims, key = { it.id }, contentType = { "ad_claim" }) { claim ->
                 val timeStr = remember(claim.createdAt) {
                     claim.createdAt?.let {
                         SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(it.toDate())
@@ -317,7 +323,7 @@ fun AdsScreen(
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(14.dp),
-                    accentGlow = if (isVerifiedOrCredited) ElectricBlue else BorderGrey
+                    accentGlow = if (isVerifiedOrCredited) TelegramBlue else BorderGrey
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -332,7 +338,7 @@ fun AdsScreen(
                                 Text(
                                     text = "Daily Ad #${claim.adIndex}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = DeepBlack
+                                    color = colors.textPrimary
                                 )
                                 GlassStatusPill(
                                     label = claim.status.replace('_', ' '),
@@ -343,7 +349,7 @@ fun AdsScreen(
                             Text(
                                 text = "${claim.dateKey} • $timeStr",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MutedGrey
+                                color = colors.textMuted
                             )
                         }
                         Text(
@@ -351,7 +357,7 @@ fun AdsScreen(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = if (isVerifiedOrCredited) ElectricBlue else DeepBlack
+                            color = if (isVerifiedOrCredited) colors.statusPositiveFg else colors.textPrimary
                         )
                     }
                 }

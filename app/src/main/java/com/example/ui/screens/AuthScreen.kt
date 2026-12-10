@@ -68,10 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -94,18 +93,15 @@ import com.example.auth.onGoogleSignInClicked
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassWaterBackground
-import com.example.ui.theme.BorderBlueSubtle
 import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.DarkGrey
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.GlassShadowBlue
-import com.example.ui.theme.IceBlueBorder
-import com.example.ui.theme.IceBlueTint
-import com.example.ui.theme.MutedGrey
+import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SoftWhite
+import com.example.ui.theme.SkyBlueSoft
+import com.example.ui.theme.TelegramBlue
+import com.example.ui.theme.VaultBlueEnd
+import com.example.ui.theme.VaultNavyMid
+import com.example.ui.theme.VaultNavyStart
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -115,19 +111,20 @@ import kotlinx.coroutines.delay
 fun GlassSplashScreen(
     onFinished: () -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     val pulse = rememberInfiniteTransition(label = "splash_pulse")
     val scale by pulse.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
+        initialValue = 0.96f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
+            animation = tween(1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "logo_scale"
     )
 
     LaunchedEffect(Unit) {
-        delay(1450)
+        delay(950)
         onFinished()
     }
 
@@ -142,41 +139,37 @@ fun GlassSplashScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(124.dp)
-                    .scale(scale)
-                    .shadow(
-                        elevation = 18.dp,
-                        shape = RoundedCornerShape(32.dp),
-                        ambientColor = GlassShadowBlue,
-                        spotColor = ElectricBlue.copy(alpha = 0.25f)
-                    )
-                    .clip(RoundedCornerShape(32.dp))
+                    .size(116.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        shape = RoundedCornerShape(30.dp)
+                        clip = true
+                    }
                     .border(
                         width = 1.5.dp,
-                        brush = Brush.linearGradient(
-                            listOf(ElectricBlue, RoyalBlue)
-                        ),
-                        shape = RoundedCornerShape(32.dp)
+                        brush = Brush.linearGradient(listOf(TelegramBlue, RoyalBlue)),
+                        shape = RoundedCornerShape(30.dp)
                     )
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_maxtask_icon_1796887578478),
+                    painter = painterResource(id = R.drawable.ic_maxtask_app_icon),
                     contentDescription = "Max Task Logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
             Text(
                 text = "MAX TASK",
                 style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                color = DeepBlack
+                color = colors.textPrimary
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "PREMIUM REWARD PLATFORM",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = ElectricBlue
+                color = colors.accent
             )
         }
     }
@@ -186,6 +179,7 @@ fun GlassSplashScreen(
 fun AuthScreen(
     onAuthSuccess: (FirebaseUser) -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) {
@@ -268,76 +262,60 @@ fun AuthScreen(
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Hero White & Blue Glass Banner
-                Box(
+                // Sleek Dark Navy -> Electric Blue Hero Header
+                val heroShape = RoundedCornerShape(24.dp)
+                Surface(
+                    shape = heroShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, TelegramBlue.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp)
-                        .shadow(
-                            elevation = 12.dp,
-                            shape = RoundedCornerShape(28.dp),
-                            ambientColor = GlassShadowBlue,
-                            spotColor = GlassShadowBlue
-                        )
-                        .clip(RoundedCornerShape(28.dp))
-                        .border(1.dp, BorderBlueSubtle, RoundedCornerShape(28.dp))
+                        .graphicsLayer {
+                            shape = heroShape
+                            clip = true
+                        }
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_promo_vault_blue_1796889777089),
-                        contentDescription = "Max Task blue glass vault artwork",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        PureWhite.copy(alpha = 0.14f),
-                                        PureWhite.copy(alpha = 0.88f)
-                                    )
-                                )
-                            )
-                    )
                     Row(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(listOf(VaultNavyStart, VaultNavyMid, VaultBlueEnd))
+                            )
                             .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_maxtask_icon_1796887578478),
+                            painter = painterResource(id = R.drawable.ic_maxtask_app_icon),
                             contentDescription = "Max Task Emblem",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(56.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .border(1.5.dp, ElectricBlue, RoundedCornerShape(16.dp))
+                                .border(1.2.dp, SkyBlueSoft.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                         )
                         Spacer(Modifier.width(14.dp))
                         Column {
                             Text(
                                 text = "MAX TASK",
                                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                                color = DeepBlack
+                                color = PureWhite
                             )
                             Text(
                                 text = "Verified Tasks • Rewarded Ads • UPI Wallet",
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = ElectricBlue
+                                color = SkyBlueSoft
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
-                // Main Glass Authentication Card (Email & Password + Google Sign-In)
+                // Main Authentication Card
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     elevated = true,
-                    accentGlow = ElectricBlue
+                    accentGlow = TelegramBlue
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -346,7 +324,7 @@ fun AuthScreen(
                         Text(
                             text = if (isSignUpMode) "Create Your Reward Vault" else "Sign in to Your Reward Vault",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = DeepBlack,
+                            color = colors.textPrimary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
@@ -357,19 +335,19 @@ fun AuthScreen(
                                 "Sign in with your email & password or Google account to access your wallet."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = DarkGrey,
+                            color = colors.textSecondary,
                             textAlign = TextAlign.Center
                         )
 
                         Spacer(Modifier.height(16.dp))
 
-                        // Segmented Toggle: Sign In / Sign Up
+                        // Segmented Pill Toggle: Sign In / Sign Up
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(SoftWhite)
-                                .border(1.dp, BorderGrey, RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.inputSurface)
+                                .border(1.dp, colors.border, RoundedCornerShape(50))
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -400,19 +378,19 @@ fun AuthScreen(
                         Spacer(Modifier.height(16.dp))
 
                         val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ElectricBlue,
-                            unfocusedBorderColor = BorderGrey,
-                            focusedContainerColor = PureWhite,
-                            unfocusedContainerColor = SoftWhite,
-                            focusedTextColor = DeepBlack,
-                            unfocusedTextColor = DeepBlack,
-                            focusedLabelColor = ElectricBlue,
-                            unfocusedLabelColor = DarkGrey,
-                            focusedLeadingIconColor = ElectricBlue,
-                            unfocusedLeadingIconColor = MutedGrey,
-                            focusedTrailingIconColor = ElectricBlue,
-                            unfocusedTrailingIconColor = MutedGrey,
-                            cursorColor = ElectricBlue
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.borderStrong,
+                            focusedContainerColor = colors.inputSurface,
+                            unfocusedContainerColor = colors.inputSurface,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
+                            focusedLabelColor = colors.accent,
+                            unfocusedLabelColor = colors.textSecondary,
+                            focusedLeadingIconColor = colors.accent,
+                            unfocusedLeadingIconColor = colors.textMuted,
+                            focusedTrailingIconColor = colors.accent,
+                            unfocusedTrailingIconColor = colors.textMuted,
+                            cursorColor = colors.accent
                         )
 
                         AnimatedVisibility(visible = isSignUpMode) {
@@ -562,14 +540,14 @@ fun AuthScreen(
                                     .fillMaxWidth()
                                     .padding(bottom = 12.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(SoftWhite)
-                                    .border(1.dp, DeepBlack.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .background(colors.statusNegativeBg)
+                                    .border(1.dp, colors.statusNegativeFg.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             ) {
                                 Text(
                                     text = errorMessage.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = DeepBlack
+                                    color = colors.textPrimary
                                 )
                             }
                         }
@@ -580,6 +558,7 @@ fun AuthScreen(
                             icon = if (isSignUpMode) Icons.Rounded.PersonAdd else Icons.Rounded.Login,
                             loading = isEmailLoading,
                             enabled = !anyBusy,
+                            pillShape = true,
                             testTagName = "email_auth_submit_button",
                             onClick = { submitEmailAuth() },
                             modifier = Modifier.fillMaxWidth()
@@ -587,29 +566,29 @@ fun AuthScreen(
 
                         Spacer(Modifier.height(16.dp))
 
-                        // Divider
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             HorizontalDivider(
                                 modifier = Modifier.weight(1f),
-                                color = BorderGrey
+                                thickness = 0.5.dp,
+                                color = colors.divider
                             )
                             Text(
                                 text = "  OR  ",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MutedGrey
+                                color = colors.textMuted
                             )
                             HorizontalDivider(
                                 modifier = Modifier.weight(1f),
-                                color = BorderGrey
+                                thickness = 0.5.dp,
+                                color = colors.divider
                             )
                         }
 
                         Spacer(Modifier.height(16.dp))
 
-                        // Interactive Continue with Google Button
                         GoogleContinueGlassButton(
                             loading = isGoogleLoading,
                             enabled = !anyBusy,
@@ -657,14 +636,14 @@ fun AuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Security,
                                 contentDescription = null,
-                                tint = MutedGrey,
+                                tint = colors.textMuted,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "Secured by Firebase Authentication & Cloud Firestore",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MutedGrey
+                                color = colors.textMuted
                             )
                         }
                     }
@@ -689,8 +668,8 @@ fun AuthScreen(
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.PlayCircle,
-                            title = "Genuine AdMob Rewarded Ads",
-                            desc = "Watch verified rewarded ads with automatic daily limits."
+                            title = "Instant AdMob Rewarded Ads",
+                            desc = "Watch verified rewarded ads with instant wallet credit & daily limits."
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.AccountBalanceWallet,
@@ -713,15 +692,14 @@ private fun AuthModeTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(11.dp)
+    val colors = MaxTaskTheme.colors
+    val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(44.dp)
+            .height(42.dp)
             .clip(shape)
-            .background(
-                if (selected) ElectricBlue else Color.Transparent
-            )
+            .background(if (selected) TelegramBlue else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTagName),
         contentAlignment = Alignment.Center
@@ -729,7 +707,7 @@ private fun AuthModeTab(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = if (selected) PureWhite else DarkGrey,
+            color = if (selected) PureWhite else colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -743,21 +721,21 @@ private fun GoogleContinueGlassButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val colors = MaxTaskTheme.colors
+    val shape = RoundedCornerShape(50)
     val interactive = enabled && !loading
     Surface(
         onClick = onClick,
         enabled = interactive,
         shape = shape,
-        color = if (interactive) PureWhite else SoftWhite,
+        color = if (interactive) colors.subtleSurface else colors.inputSurface,
         border = BorderStroke(
-            width = 1.2.dp,
-            color = if (interactive) IceBlueBorder else BorderGrey
+            width = 1.dp,
+            color = if (interactive) colors.accentBorder else colors.border
         ),
-        shadowElevation = if (interactive) 4.dp else 0.dp,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(52.dp)
+            .height(50.dp)
             .testTag("google_sign_in_button")
     ) {
         Row(
@@ -770,7 +748,7 @@ private fun GoogleContinueGlassButton(
             if (loading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(22.dp),
-                    color = ElectricBlue,
+                    color = colors.accent,
                     strokeWidth = 2.4.dp
                 )
             } else {
@@ -778,14 +756,14 @@ private fun GoogleContinueGlassButton(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(IceBlueTint)
-                        .border(1.dp, BorderBlueSubtle, CircleShape),
+                        .background(colors.accentTint)
+                        .border(1.dp, colors.accentBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.VerifiedUser,
                         contentDescription = null,
-                        tint = ElectricBlue,
+                        tint = colors.accent,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -793,7 +771,7 @@ private fun GoogleContinueGlassButton(
                 Text(
                     text = "Continue with Google",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (interactive) DeepBlack else MutedGrey,
+                    color = if (interactive) colors.textPrimary else colors.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -808,12 +786,13 @@ private fun AuthFeatureRow(
     title: String,
     desc: String
 ) {
+    val colors = MaxTaskTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(SoftWhite)
-            .border(1.dp, BorderGrey, RoundedCornerShape(14.dp))
+            .background(colors.subtleSurface)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -821,14 +800,14 @@ private fun AuthFeatureRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(IceBlueTint)
-                .border(1.dp, BorderBlueSubtle, CircleShape),
+                .background(colors.accentTint)
+                .border(1.dp, colors.accentBorder, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = ElectricBlue,
+                tint = colors.accent,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -837,12 +816,12 @@ private fun AuthFeatureRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = DeepBlack
+                color = colors.textPrimary
             )
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodySmall,
-                color = DarkGrey
+                color = colors.textSecondary
             )
         }
     }

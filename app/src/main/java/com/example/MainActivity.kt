@@ -11,16 +11,24 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +45,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -44,11 +53,6 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,16 +64,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -98,14 +101,11 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.WalletScreen
-import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.DarkGrey
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.IceBlueTint
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SkyBlueSoft
+import com.example.ui.theme.TelegramBlue
+import com.example.ui.theme.ThemePreferenceStore
 import com.example.viewmodel.AdminSessionState
 import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.MaxTaskViewModel
@@ -159,6 +159,26 @@ private fun safeGetFirestore(context: android.content.Context): FirebaseFirestor
 class MainActivity : ComponentActivity() {
     private val adManager by lazy { RewardedAdManager() }
 
+    private fun applyEdgeToEdgeStyle(darkMode: Boolean) {
+        if (darkMode) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(
+                    AndroidColor.TRANSPARENT,
+                    AndroidColor.TRANSPARENT
+                ),
+                navigationBarStyle = SystemBarStyle.light(
+                    AndroidColor.TRANSPARENT,
+                    AndroidColor.TRANSPARENT
+                )
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -189,32 +209,38 @@ class MainActivity : ComponentActivity() {
             ).show()
         }
 
-        try {
-            adManager.initializeSdk(context = applicationContext)
-        } catch (t: Throwable) {
-            Log.e(TAG_MAIN, "MobileAds.initialize failed on startup", t)
-        }
+        // Note: MobileAds is intentionally initialized lazily on-demand inside RewardedAdManager
+        // (wrapped in try-catch on a background thread) when the user opens Ads or Admin diagnostics,
+        // preventing eager Chromium/WebView startup errors during cold launch.
 
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                AndroidColor.TRANSPARENT,
-                AndroidColor.TRANSPARENT
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                AndroidColor.TRANSPARENT,
-                AndroidColor.TRANSPARENT
-            )
-        )
+        val initialDarkMode = ThemePreferenceStore.isDarkModeEnabled(this)
+        applyEdgeToEdgeStyle(initialDarkMode)
+
         setContent {
-            MaxTaskTheme {
-                MaxTaskAppRoot(adManager = adManager)
+            var isDarkMode by rememberSaveable { mutableStateOf(initialDarkMode) }
+            LaunchedEffect(isDarkMode) {
+                applyEdgeToEdgeStyle(isDarkMode)
+            }
+            MaxTaskTheme(darkTheme = isDarkMode) {
+                MaxTaskAppRoot(
+                    adManager = adManager,
+                    isDarkMode = isDarkMode,
+                    onToggleDarkMode = { enabled ->
+                        isDarkMode = enabled
+                        ThemePreferenceStore.setDarkModeEnabled(applicationContext, enabled)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun MaxTaskAppRoot(adManager: RewardedAdManager) {
+fun MaxTaskAppRoot(
+    adManager: RewardedAdManager,
+    isDarkMode: Boolean,
+    onToggleDarkMode: (Boolean) -> Unit
+) {
     var splashFinished by rememberSaveable { mutableStateOf(false) }
     var signedInUid by rememberSaveable {
         mutableStateOf(runCatching { Firebase.auth.currentUser?.uid }.getOrNull())
@@ -271,16 +297,16 @@ fun MaxTaskAppRoot(adManager: RewardedAdManager) {
     if (activeUid.isNullOrBlank()) {
         AuthScreen(
             onAuthSuccess = { user ->
-                // Navigate immediately to Home; Firestore profile sync runs asynchronously inside AuthenticatedMaxTaskShell
                 signedInUid = user.uid
             }
         )
     } else {
-        // Key by uid so account switches / sign-out cleanly dispose all Firestore listeners
         key(activeUid) {
             AuthenticatedMaxTaskShell(
                 currentUserId = activeUid,
                 adManager = adManager,
+                isDarkMode = isDarkMode,
+                onToggleDarkMode = onToggleDarkMode,
                 onSignedOut = { signedInUid = null }
             )
         }
@@ -291,8 +317,11 @@ fun MaxTaskAppRoot(adManager: RewardedAdManager) {
 private fun AuthenticatedMaxTaskShell(
     currentUserId: String,
     adManager: RewardedAdManager,
+    isDarkMode: Boolean,
+    onToggleDarkMode: (Boolean) -> Unit,
     onSignedOut: () -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) {
@@ -319,7 +348,7 @@ private fun AuthenticatedMaxTaskShell(
                         .widthIn(max = 460.dp)
                         .fillMaxWidth(),
                     elevated = true,
-                    accentGlow = ElectricBlue
+                    accentGlow = TelegramBlue
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -329,25 +358,26 @@ private fun AuthenticatedMaxTaskShell(
                         Text(
                             text = "Unable to Connect to Vault",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = DeepBlack,
+                            color = colors.textPrimary,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = "Firebase Firestore could not initialize on this device. Check your network and Firebase configuration, then tap Retry.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = DarkGrey,
+                            color = colors.textSecondary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
                         GlassPrimaryButton(
                             text = "Retry Connection",
+                            pillShape = true,
                             testTagName = "retry_firestore_button",
                             onClick = { firestoreRetryKey++ },
                             modifier = Modifier.fillMaxWidth()
                         )
                         GlassSecondaryButton(
                             text = "Sign Out",
-                            accentColor = DeepBlack,
+                            accentColor = colors.textPrimary,
                             testTagName = "recovery_sign_out_button",
                             onClick = {
                                 signOutUser(
@@ -378,7 +408,7 @@ private fun AuthenticatedMaxTaskShell(
         }
     )
 
-    var selectedTab by remember { mutableStateOf("home") }
+    var selectedTab by rememberSaveable { mutableStateOf("home") }
     var showAdminFlow by remember { mutableStateOf(false) }
 
     // Android back button returns from secondary tabs to Home cleanly
@@ -436,13 +466,16 @@ private fun AuthenticatedMaxTaskShell(
     val notifications = (notificationsState as? UiState.Success)?.data.orEmpty()
 
     if (showAdminFlow) {
-        AdminFlowContainer(
-            currentUserId = currentUserId,
-            currentSettings = settings,
-            todayDateKey = viewModel.todayDateKey(),
-            adManager = adManager,
-            onExit = { showAdminFlow = false }
-        )
+        // Render Admin Command Center in crisp Light theme for guaranteed contrast across all 12 admin consoles
+        MaxTaskTheme(darkTheme = false) {
+            AdminFlowContainer(
+                currentUserId = currentUserId,
+                currentSettings = settings,
+                todayDateKey = viewModel.todayDateKey(),
+                adManager = adManager,
+                onExit = { showAdminFlow = false }
+            )
+        }
         return
     }
 
@@ -463,11 +496,11 @@ private fun AuthenticatedMaxTaskShell(
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isWideScreen) {
                     NavigationRail(
-                        containerColor = PureWhite.copy(alpha = 0.96f),
+                        containerColor = colors.pillBarBg,
                         modifier = Modifier
                             .fillMaxHeight()
                             .statusBarsPadding()
-                            .border(1.dp, BorderGrey, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+                            .border(1.dp, colors.border, RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
                     ) {
                         navItems.forEach { item ->
                             val selected = selectedTab == item.id
@@ -482,11 +515,11 @@ private fun AuthenticatedMaxTaskShell(
                                 },
                                 label = { Text(item.label) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ElectricBlue,
-                                    selectedTextColor = ElectricBlue,
-                                    indicatorColor = IceBlueTint,
-                                    unselectedIconColor = DeepBlack.copy(alpha = 0.72f),
-                                    unselectedTextColor = DarkGrey
+                                    selectedIconColor = colors.accent,
+                                    selectedTextColor = colors.accent,
+                                    indicatorColor = colors.accentTint,
+                                    unselectedIconColor = colors.textSecondary,
+                                    unselectedTextColor = colors.textSecondary
                                 )
                             )
                         }
@@ -511,79 +544,93 @@ private fun AuthenticatedMaxTaskShell(
                             }
                         }
 
-                        when (selectedTab) {
-                            "home" -> HomeScreen(
-                                profile = profile,
-                                settings = settings,
-                                tasks = tasks,
-                                submissions = submissions,
-                                adClaims = adClaims,
-                                transactions = transactions,
-                                banners = banners,
-                                announcements = announcements,
-                                notifications = notifications,
-                                todayDateKey = viewModel.todayDateKey(),
-                                onNavigateTab = { selectedTab = it },
-                                onMarkNotificationRead = viewModel::markNotificationRead,
-                                onCopyReferralCode = { code ->
-                                    viewModel.showMessage("Copied referral code: $code")
-                                },
-                                onSecretAdminTriggered = { showAdminFlow = true },
-                                onStatusMessage = viewModel::showMessage
-                            )
+                        // Instant 180ms Telegram-feel tab transitions
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                            },
+                            label = "tab_content_transition",
+                            modifier = Modifier.weight(1f)
+                        ) { tab ->
+                            when (tab) {
+                                "home" -> HomeScreen(
+                                    profile = profile,
+                                    settings = settings,
+                                    tasks = tasks,
+                                    submissions = submissions,
+                                    adClaims = adClaims,
+                                    transactions = transactions,
+                                    banners = banners,
+                                    announcements = announcements,
+                                    notifications = notifications,
+                                    todayDateKey = viewModel.todayDateKey(),
+                                    onNavigateTab = { selectedTab = it },
+                                    onMarkNotificationRead = viewModel::markNotificationRead,
+                                    onCopyReferralCode = { code ->
+                                        viewModel.showMessage("Copied referral code: $code")
+                                    },
+                                    onSecretAdminTriggered = { showAdminFlow = true },
+                                    onStatusMessage = viewModel::showMessage
+                                )
 
-                            "tasks" -> TasksScreen(
-                                tasks = tasks,
-                                submissions = submissions,
-                                settings = settings,
-                                actionBusy = actionBusy,
-                                onSubmitTask = viewModel::submitTask
-                            )
+                                "tasks" -> TasksScreen(
+                                    tasks = tasks,
+                                    submissions = submissions,
+                                    settings = settings,
+                                    actionBusy = actionBusy,
+                                    onSubmitTask = viewModel::submitTask
+                                )
 
-                            "ads" -> AdsScreen(
-                                settings = settings,
-                                adClaims = adClaims,
-                                adLoadState = adLoadState,
-                                todayDateKey = viewModel.todayDateKey(),
-                                actionBusy = actionBusy,
-                                onPreloadAd = { viewModel.preloadRewardedAd(context) },
-                                onWatchAd = { activity -> viewModel.watchRewardedAd(activity) }
-                            )
+                                "ads" -> AdsScreen(
+                                    settings = settings,
+                                    adClaims = adClaims,
+                                    adLoadState = adLoadState,
+                                    todayDateKey = viewModel.todayDateKey(),
+                                    actionBusy = actionBusy,
+                                    onPreloadAd = { viewModel.preloadRewardedAd(context) },
+                                    onWatchAd = { activity -> viewModel.watchRewardedAd(activity) }
+                                )
 
-                            "wallet" -> WalletScreen(
-                                profile = profile,
-                                settings = settings,
-                                submissions = submissions,
-                                adClaims = adClaims,
-                                withdrawals = withdrawals,
-                                redemptions = redemptions,
-                                transactions = transactions,
-                                successEvent = walletSuccessEvent,
-                                actionBusy = actionBusy,
-                                onRedeemCode = viewModel::redeemCode,
-                                onRequestWithdrawal = viewModel::requestWithdrawal,
-                                onDismissSuccessEvent = viewModel::clearWalletSuccessEvent
-                            )
+                                "wallet" -> WalletScreen(
+                                    profile = profile,
+                                    settings = settings,
+                                    submissions = submissions,
+                                    adClaims = adClaims,
+                                    withdrawals = withdrawals,
+                                    redemptions = redemptions,
+                                    transactions = transactions,
+                                    successEvent = walletSuccessEvent,
+                                    actionBusy = actionBusy,
+                                    onRedeemCode = viewModel::redeemCode,
+                                    onRequestWithdrawal = viewModel::requestWithdrawal,
+                                    onDismissSuccessEvent = viewModel::clearWalletSuccessEvent
+                                )
 
-                            "profile" -> ProfileScreen(
-                                profile = profile,
-                                settings = settings,
-                                referrals = referrals,
-                                myReferralClaim = myReferralClaim,
-                                actionBusy = actionBusy,
-                                onUpdateDisplayName = viewModel::updateDisplayName,
-                                onApplyReferralCode = viewModel::applyReferralCode,
-                                onCopyCode = { code ->
-                                    viewModel.showMessage("Referral code $code copied to clipboard!")
-                                },
-                                onSignOut = {
-                                    signOutUser(
-                                        credentialManager = credentialManager,
-                                        scope = scope,
-                                        onSignOutComplete = onSignedOut
-                                    )
-                                }
-                            )
+                                "profile" -> ProfileScreen(
+                                    profile = profile,
+                                    settings = settings,
+                                    referrals = referrals,
+                                    myReferralClaim = myReferralClaim,
+                                    actionBusy = actionBusy,
+                                    isDarkMode = isDarkMode,
+                                    onToggleDarkMode = onToggleDarkMode,
+                                    onNavigateToWallet = { selectedTab = "wallet" },
+                                    onUpdateDisplayName = viewModel::updateDisplayName,
+                                    onApplyReferralCode = viewModel::applyReferralCode,
+                                    onCopyCode = { code ->
+                                        viewModel.showMessage("Copied: $code")
+                                    },
+                                    onSignOut = {
+                                        signOutUser(
+                                            credentialManager = credentialManager,
+                                            scope = scope,
+                                            onSignOutComplete = onSignedOut
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -595,8 +642,8 @@ private fun AuthenticatedMaxTaskShell(
                     ) { data ->
                         Snackbar(
                             snackbarData = data,
-                            containerColor = DeepBlack,
-                            contentColor = PureWhite,
+                            containerColor = colors.cardElevated,
+                            contentColor = colors.textPrimary,
                             actionColor = SkyBlueSoft,
                             shape = RoundedCornerShape(16.dp)
                         )

@@ -1,14 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -41,9 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,18 +50,12 @@ import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassStatusPill
-import com.example.ui.theme.BorderBlueSubtle
 import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.BorderGreyStrong
-import com.example.ui.theme.DarkGrey
-import com.example.ui.theme.DeepBlack
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.IceBlueTint
+import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SoftWhite
+import com.example.ui.theme.TelegramBlue
 import com.example.viewmodel.WalletSuccessEvent
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -77,26 +65,17 @@ fun WalletSuccessDialog(
     event: WalletSuccessEvent,
     onDismiss: () -> Unit
 ) {
+    val colors = MaxTaskTheme.colors
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
 
     val cardScale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.84f,
+        targetValue = if (appeared) 1f else 0.88f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "success_card_scale"
-    )
-    val infinite = rememberInfiniteTransition(label = "success_halo")
-    val haloScale by infinite.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "halo_scale"
     )
 
     Dialog(
@@ -106,10 +85,13 @@ fun WalletSuccessDialog(
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .scale(cardScale)
+                .graphicsLayer {
+                    scaleX = cardScale
+                    scaleY = cardScale
+                }
                 .testTag("wallet_success_dialog"),
             elevated = true,
-            accentGlow = ElectricBlue,
+            accentGlow = TelegramBlue,
             contentPadding = PaddingValues(24.dp)
         ) {
             Column(
@@ -118,30 +100,27 @@ fun WalletSuccessDialog(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(84.dp)
+                    modifier = Modifier.size(76.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(80.dp)
-                            .scale(haloScale)
+                            .size(74.dp)
                             .clip(CircleShape)
-                            .background(IceBlueTint)
-                            .border(1.5.dp, ElectricBlue.copy(alpha = 0.35f), CircleShape)
+                            .background(colors.accentTint)
+                            .border(1.5.dp, colors.accentBorder, CircleShape)
                     )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(56.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(ElectricBlue, RoyalBlue))
-                            )
+                            .background(Brush.linearGradient(listOf(TelegramBlue, RoyalBlue)))
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = "Success",
                             tint = PureWhite,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                     }
                 }
@@ -153,7 +132,7 @@ fun WalletSuccessDialog(
                         Text(
                             text = "Code Redeemed!",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = DeepBlack,
+                            color = colors.textPrimary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(6.dp))
@@ -162,14 +141,14 @@ fun WalletSuccessDialog(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 28.sp,
-                            color = ElectricBlue
+                            color = colors.statusPositiveFg
                         )
                         Spacer(Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(SoftWhite)
-                                .border(1.dp, BorderGrey, RoundedCornerShape(10.dp))
+                                .background(colors.subtleSurface)
+                                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
@@ -177,14 +156,14 @@ fun WalletSuccessDialog(
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = DeepBlack
+                                color = colors.textPrimary
                             )
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = "Verified by MAX TASK backend and credited directly to your available wallet balance.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = DarkGrey,
+                            color = colors.textSecondary,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -193,7 +172,7 @@ fun WalletSuccessDialog(
                         Text(
                             text = "UPI Request Submitted",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = DeepBlack,
+                            color = colors.textPrimary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(6.dp))
@@ -202,14 +181,14 @@ fun WalletSuccessDialog(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 26.sp,
-                            color = ElectricBlue
+                            color = colors.accent
                         )
                         Spacer(Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(SoftWhite)
-                                .border(1.dp, BorderGrey, RoundedCornerShape(10.dp))
+                                .background(colors.subtleSurface)
+                                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
@@ -217,14 +196,14 @@ fun WalletSuccessDialog(
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = DeepBlack
+                                color = colors.textPrimary
                             )
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = "Coins are safely reserved while pending admin review and manual UPI transfer confirmation. Rejected requests are automatically refunded.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = DarkGrey,
+                            color = colors.textSecondary,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -234,6 +213,7 @@ fun WalletSuccessDialog(
 
                 GlassPrimaryButton(
                     text = "Done",
+                    pillShape = true,
                     testTagName = "wallet_success_done_button",
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth()
@@ -245,6 +225,7 @@ fun WalletSuccessDialog(
 
 @Composable
 fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
+    val colors = MaxTaskTheme.colors
     val dateStr = remember(wd.createdAt) {
         wd.createdAt?.let {
             SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US).format(it.toDate())
@@ -256,8 +237,8 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
         }
     }
     val cardAccent = when (wd.status.uppercase()) {
-        "PAID", "APPROVED", "PROCESSING" -> ElectricBlue
-        "REJECTED" -> DeepBlack
+        "PAID", "APPROVED", "PROCESSING" -> TelegramBlue
+        "REJECTED" -> colors.statusNegativeFg
         else -> BorderGrey
     }
 
@@ -285,14 +266,14 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(IceBlueTint)
-                            .border(1.dp, BorderBlueSubtle, RoundedCornerShape(10.dp))
+                            .clip(CircleShape)
+                            .background(colors.accentTint)
+                            .border(1.dp, colors.accentBorder, CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AccountBalance,
                             contentDescription = "UPI payout",
-                            tint = ElectricBlue,
+                            tint = colors.accent,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -303,12 +284,12 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
-                            color = DeepBlack
+                            color = colors.textPrimary
                         )
                         Text(
                             text = dateStr,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedGrey
+                            color = colors.textMuted
                         )
                     }
                 }
@@ -318,7 +299,7 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = ElectricBlue
+                        color = colors.accent
                     )
                     Spacer(Modifier.height(4.dp))
                     GlassStatusPill(label = wd.status, statusType = wd.status)
@@ -333,14 +314,14 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(IceBlueTint)
-                        .border(1.dp, BorderBlueSubtle, RoundedCornerShape(10.dp))
+                        .background(colors.accentTint)
+                        .border(1.dp, colors.accentBorder, RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Verified,
                         contentDescription = "Payment Reference",
-                        tint = ElectricBlue,
+                        tint = colors.accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -350,13 +331,13 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = DeepBlack
+                            color = colors.textPrimary
                         )
                         if (paidDateStr != null) {
                             Text(
                                 text = "Confirmed paid on $paidDateStr",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = DarkGrey
+                                color = colors.textSecondary
                             )
                         }
                     }
@@ -367,7 +348,7 @@ fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                 Text(
                     text = "Admin Note: ${wd.adminNote}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = DarkGrey
+                    color = colors.textSecondary
                 )
             }
         }
@@ -379,14 +360,15 @@ fun WithdrawalStatusStepper(
     status: String,
     refunded: Boolean
 ) {
+    val colors = MaxTaskTheme.colors
     val normalized = status.uppercase()
     if (normalized == "REJECTED") {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(SoftWhite)
-                .border(1.dp, BorderGreyStrong, RoundedCornerShape(10.dp))
+                .background(colors.statusNegativeBg)
+                .border(1.dp, colors.statusNegativeFg.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Text(
@@ -396,7 +378,7 @@ fun WithdrawalStatusStepper(
                     "Rejected — no funds deducted."
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = DeepBlack
+                color = colors.textPrimary
             )
         }
         return
@@ -422,7 +404,7 @@ fun WithdrawalStatusStepper(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (reached) ElectricBlue else BorderGrey)
+                        .background(if (reached) TelegramBlue else colors.subtleSurface)
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -431,7 +413,7 @@ fun WithdrawalStatusStepper(
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 10.sp
                     ),
-                    color = if (reached) ElectricBlue else MutedGrey,
+                    color = if (reached) colors.accent else colors.textMuted,
                     maxLines = 1
                 )
             }
@@ -441,6 +423,7 @@ fun WithdrawalStatusStepper(
 
 @Composable
 fun RedeemHistoryCard(item: RedeemRedemption) {
+    val colors = MaxTaskTheme.colors
     val dateStr = remember(item.createdAt) {
         item.createdAt?.let {
             SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US).format(it.toDate())
@@ -451,7 +434,7 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
             .fillMaxWidth()
             .testTag("redeem_history_${item.id}"),
         contentPadding = PaddingValues(14.dp),
-        accentGlow = BorderBlueSubtle
+        accentGlow = TelegramBlue
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -466,14 +449,14 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(IceBlueTint)
-                        .border(1.dp, BorderBlueSubtle, RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
+                        .background(colors.accentTint)
+                        .border(1.dp, colors.accentBorder, CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ConfirmationNumber,
                         contentDescription = "Redeemed code",
-                        tint = ElectricBlue,
+                        tint = colors.accent,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -484,12 +467,12 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = DeepBlack
+                        color = colors.textPrimary
                     )
                     Text(
                         text = "Redeemed $dateStr",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedGrey
+                        color = colors.textMuted
                     )
                 }
             }
@@ -499,7 +482,7 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = ElectricBlue
+                    color = colors.statusPositiveFg
                 )
                 Spacer(Modifier.height(2.dp))
                 GlassStatusPill(label = "CREDITED", statusType = "CREDITED")
@@ -515,17 +498,18 @@ fun WalletStatTile(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(SoftWhite)
-            .border(1.dp, BorderGrey, RoundedCornerShape(14.dp))
+            .background(colors.subtleSurface)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = DarkGrey,
+            color = colors.textSecondary,
             maxLines = 1
         )
         Spacer(Modifier.height(4.dp))

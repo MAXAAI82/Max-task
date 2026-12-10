@@ -55,6 +55,10 @@ sealed interface AdConfigTestState {
  */
 class RewardedAdManager {
     private val sdkInitialized = AtomicBoolean(false)
+    private val sdkInitializing = AtomicBoolean(false)
+    private val initLock = Any()
+    private val pendingReadyCallbacks = mutableListOf<() -> Unit>()
+    private val pendingErrorCallbacks = mutableListOf<(String) -> Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var rewardedAd: RewardedAd? = null
@@ -76,23 +80,52 @@ class RewardedAdManager {
             onReady?.invoke()
             return
         }
+        synchronized(initLock) {
+            if (sdkInitialized.get()) {
+                onReady?.invoke()
+                return
+            }
+            if (onReady != null) pendingReadyCallbacks.add(onReady)
+            if (onError != null) pendingErrorCallbacks.add(onError)
+            if (!sdkInitializing.compareAndSet(false, true)) {
+                return
+            }
+        }
         val appContext = context.applicationContext
         scope.launch {
             try {
                 MobileAds.initialize(appContext) {
-                    sdkInitialized.set(true)
+                    val callbacks: List<() -> Unit>
+                    synchronized(initLock) {
+                        sdkInitialized.set(true)
+                        sdkInitializing.set(false)
+                        callbacks = pendingReadyCallbacks.toList()
+                        pendingReadyCallbacks.clear()
+                        pendingErrorCallbacks.clear()
+                    }
                     Log.d(TAG, "Google Mobile Ads SDK initialized")
-                    if (onReady != null) {
-                        scope.launch(Dispatchers.Main) { onReady() }
+                    if (callbacks.isNotEmpty()) {
+                        scope.launch(Dispatchers.Main) {
+                            callbacks.forEach { it() }
+                        }
                     }
                 }
             } catch (t: Throwable) {
                 val msg = "AdMob SDK could not initialize: ${t.message ?: "check APPLICATION_ID in AndroidManifest.xml"}"
                 Log.w(TAG, msg, t)
+                val errorCallbacks: List<(String) -> Unit>
+                val hadReadyCallbacks: Boolean
+                synchronized(initLock) {
+                    sdkInitializing.set(false)
+                    errorCallbacks = pendingErrorCallbacks.toList()
+                    hadReadyCallbacks = pendingReadyCallbacks.isNotEmpty()
+                    pendingReadyCallbacks.clear()
+                    pendingErrorCallbacks.clear()
+                }
                 withContext(Dispatchers.Main) {
-                    if (onError != null) {
-                        onError(msg)
-                    } else if (onReady != null) {
+                    if (errorCallbacks.isNotEmpty()) {
+                        errorCallbacks.forEach { it(msg) }
+                    } else if (hadReadyCallbacks) {
                         _state.value = RewardedAdLoadState.Unavailable(
                             "AdMob SDK could not initialize right now. Please try reloading."
                         )

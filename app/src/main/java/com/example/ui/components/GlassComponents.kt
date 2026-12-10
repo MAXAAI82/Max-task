@@ -5,15 +5,15 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,12 +33,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,315 +51,153 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.BorderBlueSubtle
 import com.example.ui.theme.BorderGrey
-import com.example.ui.theme.BorderGreyStrong
-import com.example.ui.theme.DarkGrey
 import com.example.ui.theme.DeepBlack
 import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.GlassShadowBlue
-import com.example.ui.theme.GlassShadowNeutral
-import com.example.ui.theme.GlassWhiteBottom
-import com.example.ui.theme.GlassWhiteMid
-import com.example.ui.theme.GlassWhiteTop
-import com.example.ui.theme.IceBlueBorder
-import com.example.ui.theme.IceBlueTint
+import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlueSoft
-import com.example.ui.theme.SoftWhite
-import com.example.ui.theme.StatusNegativeBg
-import com.example.ui.theme.StatusNegativeFg
-import com.example.ui.theme.StatusNeutralBg
-import com.example.ui.theme.StatusNeutralFg
-import com.example.ui.theme.StatusPositiveBg
-import com.example.ui.theme.StatusPositiveFg
-import com.example.ui.theme.SurfaceGrey
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import com.example.ui.theme.TelegramBlue
 
 /**
- * Animated 3D light liquid-glass backdrop on a Pure White & Soft White canvas with
- * soft Electric Blue volumetric light halos, undulating glass waves, and crystal prisms.
+ * Ultra-fast zero-lag Telegram-inspired OLED Dark / Crisp Light canvas background.
+ * Uses a single static GPU drawBehind pass with subtle electric-blue ambient glow
+ * instead of continuous per-frame animations for rock-solid 120fps scrolling.
  */
 @Composable
 fun GlassWaterBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val infinite = rememberInfiniteTransition(label = "glass_water_bg")
-    val wavePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-    val orbDrift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_drift"
-    )
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
-            // 1. Clean Pure White -> Soft White vertical studio base
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        PureWhite,
-                        SoftWhite,
-                        PureWhite,
-                        SoftWhite
-                    )
-                )
-            )
-
-            // 2. Subtle Electric Blue volumetric glass light halos
-            val orb1Center = Offset(
-                x = w * (0.16f + 0.16f * orbDrift),
-                y = h * (0.12f + 0.05f * sin(wavePhase))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        ElectricBlue.copy(alpha = 0.11f),
-                        SkyBlueSoft.copy(alpha = 0.05f),
-                        Color.Transparent
-                    ),
-                    center = orb1Center,
-                    radius = w * 0.62f
-                ),
-                center = orb1Center,
-                radius = w * 0.62f
-            )
-
-            val orb2Center = Offset(
-                x = w * (0.86f - 0.14f * orbDrift),
-                y = h * (0.38f + 0.07f * cos(wavePhase))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        SkyBlueSoft.copy(alpha = 0.10f),
-                        ElectricBlue.copy(alpha = 0.04f),
-                        Color.Transparent
-                    ),
-                    center = orb2Center,
-                    radius = w * 0.58f
-                ),
-                center = orb2Center,
-                radius = w * 0.58f
-            )
-
-            val orb3Center = Offset(
-                x = w * (0.36f + 0.20f * (1f - orbDrift)),
-                y = h * (0.84f - 0.05f * sin(wavePhase))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        ElectricBlue.copy(alpha = 0.09f),
-                        IceBlueTint.copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    center = orb3Center,
-                    radius = w * 0.56f
-                ),
-                center = orb3Center,
-                radius = w * 0.56f
-            )
-
-            // 3. Layered translucent electric-blue liquid glass wave ribbons
-            val waveConfigs = listOf(
-                Triple(0.24f, 0.022f, ElectricBlue.copy(alpha = 0.12f)),
-                Triple(0.54f, 0.028f, SkyBlueSoft.copy(alpha = 0.14f)),
-                Triple(0.79f, 0.024f, RoyalBlue.copy(alpha = 0.10f))
-            )
-            waveConfigs.forEachIndexed { idx, (yRatio, ampRatio, strokeColor) ->
-                val path = Path()
-                val baseY = h * yRatio
-                val amp = h * ampRatio
-                val freq = 1.6f + idx * 0.45f
-                val step = (w / 28f).coerceAtLeast(16f)
-                path.moveTo(0f, baseY)
-                var x = 0f
-                while (x <= w + step) {
-                    val nx = x / w
-                    val y = baseY +
-                        sin(nx * freq * PI.toFloat() * 2f + wavePhase + idx * 1.4f) * amp +
-                        cos(nx * 3.1f - wavePhase * 0.7f) * (amp * 0.35f)
-                    path.lineTo(x, y)
-                    x += step
-                }
-                drawPath(
-                    path = path,
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            strokeColor,
-                            ElectricBlue.copy(alpha = 0.16f),
-                            SkyBlueSoft.copy(alpha = 0.10f),
-                            Color.Transparent
-                        )
-                    ),
-                    style = Stroke(width = 2.0f, cap = StrokeCap.Round)
-                )
-            }
-
-            // 4. Floating 3D frosted white & blue crystal prisms
-            val crystals = listOf(
-                Triple(0.14f, 0.20f, 18f),
-                Triple(0.84f, 0.17f, 22f),
-                Triple(0.76f, 0.64f, 16f),
-                Triple(0.19f, 0.72f, 20f),
-                Triple(0.52f, 0.48f, 12f)
-            )
-            crystals.forEachIndexed { i, (cxRatio, cyRatio, radius) ->
-                val driftY = sin(wavePhase + i * 1.25f) * 16f
-                val driftX = cos(wavePhase * 0.7f + i) * 9f
-                val cx = w * cxRatio + driftX
-                val cy = h * cyRatio + driftY
-                val diamond = Path().apply {
-                    moveTo(cx, cy - radius)
-                    lineTo(cx + radius * 0.72f, cy)
-                    lineTo(cx, cy + radius)
-                    lineTo(cx - radius * 0.72f, cy)
-                    close()
-                }
-                drawPath(
-                    path = diamond,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            PureWhite.copy(alpha = 0.85f),
-                            IceBlueTint.copy(alpha = 0.65f)
-                        ),
-                        start = Offset(cx - radius, cy - radius),
-                        end = Offset(cx + radius, cy + radius)
-                    )
-                )
-                drawPath(
-                    path = diamond,
-                    color = ElectricBlue.copy(alpha = 0.22f),
-                    style = Stroke(width = 1.2f)
-                )
-            }
-        }
-        content()
-    }
-}
-
-/**
- * White glassmorphism card with subtle shadow, translucent white-frosted surface,
- * and subtle grey or blue-tinted border.
- */
-@Composable
-fun GlassCard(
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
-    elevated: Boolean = false,
-    accentGlow: Color = BorderGrey,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
-    onClick: (() -> Unit)? = null,
-    content: @Composable BoxScope.() -> Unit
-) {
-    val shape = RoundedCornerShape(cornerRadius)
-    val fillBrush = Brush.linearGradient(
-        colors = if (elevated) {
-            listOf(
-                PureWhite,
-                GlassWhiteTop,
-                GlassWhiteMid
-            )
-        } else {
-            listOf(
-                GlassWhiteTop,
-                GlassWhiteMid,
-                GlassWhiteBottom
-            )
-        }
-    )
-    val isBlueAccent = accentGlow == ElectricBlue || accentGlow == RoyalBlue || accentGlow == SkyBlueSoft
-    val borderBrush = Brush.linearGradient(
-        colors = if (isBlueAccent || elevated) {
-            listOf(
-                ElectricBlue.copy(alpha = if (elevated) 0.36f else 0.28f),
-                BorderGrey,
-                ElectricBlue.copy(alpha = 0.16f)
-            )
-        } else {
-            listOf(
-                BorderGrey,
-                Color(0xFFF1F5F9),
-                BorderGreyStrong.copy(alpha = 0.7f)
-            )
-        }
-    )
-
-    val shadowMod = Modifier.shadow(
-        elevation = if (elevated) 12.dp else 5.dp,
-        shape = shape,
-        ambientColor = if (isBlueAccent || elevated) GlassShadowBlue else GlassShadowNeutral,
-        spotColor = if (isBlueAccent || elevated) GlassShadowBlue else GlassShadowNeutral
-    )
-
-    val clickMod = if (onClick != null) {
-        Modifier
-            .clip(shape)
-            .clickable(onClick = onClick)
-    } else {
-        Modifier.clip(shape)
-    }
-
+    val colors = MaxTaskTheme.colors
     Box(
         modifier = modifier
-            .then(shadowMod)
-            .then(clickMod)
-            .background(brush = fillBrush, shape = shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .padding(contentPadding),
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(colors.canvasTop, colors.canvasBottom)
+                    )
+                )
+                val w = size.width
+                val h = size.height
+                if (w > 1f && h > 1f) {
+                    val topGlowCenter = Offset(w * 0.85f, h * 0.08f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.accent.copy(alpha = if (colors.isDark) 0.11f else 0.08f),
+                                Color.Transparent
+                            ),
+                            center = topGlowCenter,
+                            radius = w * 0.65f
+                        ),
+                        center = topGlowCenter,
+                        radius = w * 0.65f
+                    )
+                    val lowerGlowCenter = Offset(w * 0.12f, h * 0.78f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.accentSecondary.copy(alpha = if (colors.isDark) 0.07f else 0.05f),
+                                Color.Transparent
+                            ),
+                            center = lowerGlowCenter,
+                            radius = w * 0.55f
+                        ),
+                        center = lowerGlowCenter,
+                        radius = w * 0.55f
+                    )
+                }
+            },
         content = content
     )
 }
 
 /**
- * Premium Electric Blue button with smooth blue gradient, soft shadow, and 48dp+ touch target.
+ * Hardware-accelerated Telegram-style elevated surface card with crisp 1.dp BorderStroke
+ * and zero heavy software shadows for 120fps list scrolling.
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 20.dp,
+    elevated: Boolean = false,
+    accentGlow: Color = BorderGrey,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = MaxTaskTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
+    val isBlueAccent = accentGlow == ElectricBlue || accentGlow == TelegramBlue ||
+        accentGlow == RoyalBlue || accentGlow == SkyBlueSoft
+    val isAlertAccent = accentGlow == DeepBlack && !colors.isDark ||
+        accentGlow == colors.statusNegativeFg
+    val borderColor = when {
+        isBlueAccent -> colors.accentBorder
+        isAlertAccent -> colors.statusNegativeFg.copy(alpha = 0.55f)
+        elevated -> colors.borderStrong
+        else -> colors.border
+    }
+    val containerColor = if (elevated) colors.cardElevated else colors.cardSurface
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = shape,
+            color = containerColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = modifier.graphicsLayer {
+                this.shape = shape
+                clip = true
+            }
+        ) {
+            Box(modifier = Modifier.padding(contentPadding), content = content)
+        }
+    } else {
+        Surface(
+            shape = shape,
+            color = containerColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = modifier.graphicsLayer {
+                this.shape = shape
+                clip = true
+            }
+        ) {
+            Box(modifier = Modifier.padding(contentPadding), content = content)
+        }
+    }
+}
+
+/**
+ * Telegram-inspired primary pill/rounded button with electric blue -> royal blue gradient
+ * and hardware-accelerated compositing (no heavy drop shadows).
  */
 @Composable
 fun GlassPrimaryButton(
@@ -366,9 +208,11 @@ fun GlassPrimaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
     testTagName: String = "glass_primary_button",
-    gradientColors: List<Color> = listOf(ElectricBlue, RoyalBlue)
+    gradientColors: List<Color> = listOf(TelegramBlue, RoyalBlue),
+    pillShape: Boolean = false
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val colors = MaxTaskTheme.colors
+    val shape = if (pillShape) RoundedCornerShape(50) else RoundedCornerShape(14.dp)
     val isInteractive = enabled && !loading
     Button(
         onClick = onClick,
@@ -379,21 +223,15 @@ fun GlassPrimaryButton(
             containerColor = Color.Transparent,
             disabledContainerColor = Color.Transparent,
             contentColor = PureWhite,
-            disabledContentColor = MutedGrey
+            disabledContentColor = colors.textMuted
         ),
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(52.dp)
-            .then(
-                if (isInteractive) {
-                    Modifier.shadow(
-                        elevation = 8.dp,
-                        shape = shape,
-                        ambientColor = ElectricBlue.copy(alpha = 0.28f),
-                        spotColor = ElectricBlue.copy(alpha = 0.32f)
-                    )
-                } else Modifier
-            )
+            .height(50.dp)
+            .graphicsLayer {
+                this.shape = shape
+                clip = true
+            }
             .testTag(testTagName)
     ) {
         Box(
@@ -404,22 +242,22 @@ fun GlassPrimaryButton(
                         colors = if (isInteractive) {
                             gradientColors
                         } else {
-                            listOf(SurfaceGrey, BorderGrey)
+                            listOf(colors.subtleSurface, colors.border)
                         }
                     ),
                     shape = shape
                 )
                 .border(
                     width = 1.dp,
-                    color = if (isInteractive) SkyBlueSoft.copy(alpha = 0.45f) else BorderGrey,
+                    color = if (isInteractive) SkyBlueSoft.copy(alpha = 0.35f) else colors.border,
                     shape = shape
                 )
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 18.dp),
             contentAlignment = Alignment.Center
         ) {
             if (loading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                     color = PureWhite,
                     strokeWidth = 2.4.dp
                 )
@@ -432,15 +270,15 @@ fun GlassPrimaryButton(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (isInteractive) PureWhite else MutedGrey,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (isInteractive) PureWhite else colors.textMuted,
+                            modifier = Modifier.size(19.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(
                         text = text,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (isInteractive) PureWhite else MutedGrey,
+                        color = if (isInteractive) PureWhite else colors.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -457,14 +295,19 @@ fun GlassSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    accentColor: Color = ElectricBlue,
+    accentColor: Color = TelegramBlue,
     testTagName: String = "glass_secondary_button"
 ) {
+    val colors = MaxTaskTheme.colors
     val shape = RoundedCornerShape(14.dp)
-    val isDarkAccent = accentColor == DeepBlack
-    val containerFill = if (isDarkAccent) SoftWhite else IceBlueTint
-    val borderStrokeColor = if (isDarkAccent) DeepBlack.copy(alpha = 0.35f) else IceBlueBorder
-    val fgColor = if (enabled) accentColor else MutedGrey
+    val isNeutralAccent = accentColor == DeepBlack || accentColor == colors.textPrimary
+    val containerFill = if (isNeutralAccent) colors.subtleSurface else colors.accentTint
+    val borderStrokeColor = if (isNeutralAccent) colors.borderStrong else colors.accentBorder
+    val fgColor = when {
+        !enabled -> colors.textMuted
+        isNeutralAccent -> colors.textPrimary
+        else -> accentColor
+    }
 
     Surface(
         onClick = onClick,
@@ -494,10 +337,89 @@ fun GlassSecondaryButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) (if (isDarkAccent) DeepBlack else ElectricBlue) else MutedGrey,
+                color = fgColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+/**
+ * Telegram-style pill search bar (`RoundedCornerShape(50)`) for instant filtering on
+ * TasksScreen and WalletScreen.
+ */
+@Composable
+fun TelegramSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    testTagName: String = "telegram_search_bar"
+) {
+    val colors = MaxTaskTheme.colors
+    val shape = RoundedCornerShape(50)
+    Surface(
+        shape = shape,
+        color = colors.inputSurface,
+        border = BorderStroke(1.dp, colors.border),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag(testTagName)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -508,17 +430,18 @@ fun GlassStatusPill(
     statusType: String,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     val (fg, bg, border) = when (statusType.uppercase()) {
-        "APPROVED", "CREDITED", "ACTIVE", "CREDIT", "VERIFIED", "DAILY", "SOCIAL", "PAID" ->
-            Triple(StatusPositiveFg, StatusPositiveBg, ElectricBlue.copy(alpha = 0.35f))
-        "PROCESSING" ->
-            Triple(ElectricBlue, IceBlueTint, ElectricBlue.copy(alpha = 0.55f))
+        "APPROVED", "CREDITED", "VERIFIED", "PAID", "CREDIT" ->
+            Triple(colors.statusPositiveFg, colors.statusPositiveBg, colors.statusPositiveFg.copy(alpha = 0.35f))
+        "ACTIVE", "DAILY", "SOCIAL", "PROCESSING" ->
+            Triple(colors.accent, colors.accentTint, colors.accentBorder)
         "REJECTED", "BLOCKED", "DEBIT", "DISABLED", "EXPIRED", "DEPLETED" ->
-            Triple(StatusNegativeFg, StatusNegativeBg, DeepBlack)
+            Triple(colors.statusNegativeFg, colors.statusNegativeBg, colors.statusNegativeFg.copy(alpha = 0.35f))
         "PENDING", "PENDING_VERIFICATION", "FEATURED", "SPECIAL" ->
-            Triple(StatusNeutralFg, StatusNeutralBg, BorderGreyStrong)
+            Triple(colors.statusWarningFg, colors.statusWarningBg, colors.statusWarningFg.copy(alpha = 0.35f))
         else ->
-            Triple(ElectricBlue, IceBlueTint, BorderBlueSubtle)
+            Triple(colors.accent, colors.accentTint, colors.accentBorder)
     }
 
     Box(
@@ -548,26 +471,27 @@ fun GlassTextField(
     maxLines: Int = 1,
     testTagName: String = "glass_text_field"
 ) {
+    val colors = MaxTaskTheme.colors
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, color = DarkGrey) },
+        label = { Text(label, color = colors.textSecondary) },
         placeholder = if (placeholder.isNotBlank()) {
-            { Text(placeholder, color = MutedGrey) }
+            { Text(placeholder, color = colors.textMuted) }
         } else null,
         singleLine = singleLine,
         maxLines = maxLines,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = ElectricBlue,
-            unfocusedBorderColor = BorderGreyStrong,
-            focusedContainerColor = PureWhite,
-            unfocusedContainerColor = SoftWhite,
-            focusedTextColor = DeepBlack,
-            unfocusedTextColor = DeepBlack,
-            focusedLabelColor = ElectricBlue,
-            unfocusedLabelColor = DarkGrey,
-            cursorColor = ElectricBlue
+            focusedBorderColor = colors.accent,
+            unfocusedBorderColor = colors.borderStrong,
+            focusedContainerColor = colors.inputSurface,
+            unfocusedContainerColor = colors.inputSurface,
+            focusedTextColor = colors.textPrimary,
+            unfocusedTextColor = colors.textPrimary,
+            focusedLabelColor = colors.accent,
+            unfocusedLabelColor = colors.textSecondary,
+            cursorColor = colors.accent
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -583,6 +507,7 @@ fun GlassSectionHeader(
     onActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -591,14 +516,14 @@ fun GlassSectionHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = DeepBlack
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = DarkGrey
+                    color = colors.textSecondary
                 )
             }
         }
@@ -606,11 +531,11 @@ fun GlassSectionHeader(
             Text(
                 text = actionLabel,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = ElectricBlue,
+                color = colors.accent,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(50))
                     .clickable(onClick = onActionClick)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
     }
@@ -623,6 +548,7 @@ fun GlassEmptyState(
     message: String,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     GlassCard(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -632,31 +558,31 @@ fun GlassEmptyState(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(54.dp)
                     .clip(CircleShape)
-                    .background(IceBlueTint)
-                    .border(1.dp, BorderBlueSubtle, CircleShape),
+                    .background(colors.accentTint)
+                    .border(1.dp, colors.accentBorder, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = ElectricBlue,
-                    modifier = Modifier.size(28.dp)
+                    tint = colors.accent,
+                    modifier = Modifier.size(26.dp)
                 )
             }
             Spacer(Modifier.height(12.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = DeepBlack,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = DarkGrey,
+                color = colors.textSecondary,
                 textAlign = TextAlign.Center
             )
         }
@@ -668,6 +594,7 @@ fun GlassLoadingView(
     label: String = "Syncing Max Task Cloud...",
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -676,20 +603,23 @@ fun GlassLoadingView(
         verticalArrangement = Arrangement.Center
     ) {
         CircularProgressIndicator(
-            color = ElectricBlue,
-            trackColor = IceBlueTint,
+            color = colors.accent,
+            trackColor = colors.subtleSurface,
             strokeWidth = 3.dp,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(38.dp)
         )
         Spacer(Modifier.height(14.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = DarkGrey
+            color = colors.textSecondary
         )
     }
 }
 
+/**
+ * Smooth 120fps tabular coin counter using AnimatedContent number roll.
+ */
 @Composable
 fun CoinValueText(
     coins: Long,
@@ -697,41 +627,61 @@ fun CoinValueText(
     prefix: String = "",
     suffix: String = " COINS",
     fontSizeSp: Int = 28,
-    color: Color = DeepBlack
+    color: Color = Color.Unspecified
 ) {
-    Text(
-        text = "$prefix${"%,d".format(coins)}$suffix",
-        fontFamily = MonoFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = fontSizeSp.sp,
-        color = color,
+    val resolvedColor = if (color == Color.Unspecified) MaxTaskTheme.colors.textPrimary else color
+    AnimatedContent(
+        targetState = coins,
+        transitionSpec = {
+            val slideIn = slideInVertically(
+                animationSpec = tween(180, easing = FastOutSlowInEasing)
+            ) { height -> if (targetState >= initialState) height / 2 else -height / 2 } +
+                fadeIn(animationSpec = tween(160))
+            val slideOut = slideOutVertically(
+                animationSpec = tween(180, easing = FastOutSlowInEasing)
+            ) { height -> if (targetState >= initialState) -height / 2 else height / 2 } +
+                fadeOut(animationSpec = tween(140))
+            slideIn togetherWith slideOut
+        },
+        label = "coin_balance_roll",
         modifier = modifier
-    )
+    ) { animatedCoins ->
+        Text(
+            text = "$prefix${"%,d".format(animatedCoins)}$suffix",
+            fontFamily = MonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = fontSizeSp.sp,
+            color = resolvedColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
 fun OfflineStatusBanner(isOnline: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaxTaskTheme.colors
     if (!isOnline) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SoftWhite)
-                .border(1.dp, DeepBlack.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.statusNegativeBg)
+                .border(1.dp, colors.statusNegativeFg.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Rounded.WifiOff,
                 contentDescription = "Offline",
-                tint = DeepBlack,
+                tint = colors.statusNegativeFg,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 text = "Offline — check internet connection to sync rewards",
                 style = MaterialTheme.typography.labelMedium,
-                color = DeepBlack
+                color = colors.textPrimary
             )
         }
     }
@@ -794,10 +744,7 @@ private fun checkCurrentOnline(context: Context): Boolean {
     }
 }
 
-/**
- * Floating white frosted-glass bottom navigation bar with Electric Blue active icons,
- * Deep Black / Dark Grey inactive items, and mandatory navigationBarsPadding().
- */
+@Immutable
 data class NavItem(
     val id: String,
     val label: String,
@@ -806,6 +753,11 @@ data class NavItem(
     val badgeCount: Int = 0
 )
 
+/**
+ * Exact Telegram-style floating translucent pill navigation bar (`RoundedCornerShape(50)`),
+ * subtle border, compact icons + clean labels, `#2AABEE` active pill highlight, and
+ * mandatory `navigationBarsPadding()` to prevent bottom clipping on any Android device.
+ */
 @Composable
 fun GlassBottomNavigationBar(
     items: List<NavItem>,
@@ -813,76 +765,66 @@ fun GlassBottomNavigationBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dockShape = RoundedCornerShape(26.dp)
+    val colors = MaxTaskTheme.colors
+    val pillShape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
+        Surface(
+            shape = pillShape,
+            color = colors.pillBarBg,
+            border = BorderStroke(1.dp, colors.pillBarBorder),
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 14.dp,
-                    shape = dockShape,
-                    ambientColor = GlassShadowBlue,
-                    spotColor = GlassShadowNeutral
-                )
-                .clip(dockShape)
-                .background(PureWhite.copy(alpha = 0.96f))
-                .border(
-                    width = 1.dp,
-                    color = BorderGrey,
-                    shape = dockShape
-                )
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEach { item ->
-                val selected = item.id == selectedId
-                val pillBg = if (selected) {
-                    IceBlueTint
-                } else {
-                    Color.Transparent
+                .graphicsLayer {
+                    shape = pillShape
+                    clip = true
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(pillBg)
-                        .then(
-                            if (selected) {
-                                Modifier.border(
-                                    1.dp,
-                                    BorderBlueSubtle,
-                                    RoundedCornerShape(18.dp)
-                                )
-                            } else Modifier
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { item ->
+                    val selected = item.id == selectedId
+                    val itemPillShape = RoundedCornerShape(50)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(itemPillShape)
+                            .background(if (selected) colors.accentTint else Color.Transparent)
+                            .clickable { onSelect(item.id) }
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
+                            .testTag("nav_tab_${item.id}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = item.label,
+                            tint = if (selected) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(21.dp)
                         )
-                        .clickable { onSelect(item.id) }
-                        .padding(vertical = 7.dp)
-                        .testTag("nav_tab_${item.id}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.label,
-                        tint = if (selected) ElectricBlue else DeepBlack.copy(alpha = 0.72f),
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (selected) ElectricBlue else DarkGrey,
-                        maxLines = 1
-                    )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) colors.accent else colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

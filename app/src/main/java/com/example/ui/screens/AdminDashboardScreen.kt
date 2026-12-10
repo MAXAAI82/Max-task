@@ -239,7 +239,7 @@ fun AdminDashboardScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(sections, key = { it.first }) { (id, label) ->
+                items(sections, key = { it.first }, contentType = { "admin_tab" }) { (id, label) ->
                     val selected = id == selectedSection
                     Box(
                         modifier = Modifier
@@ -392,7 +392,7 @@ fun AdminDashboardScreen(
                     }
 
                     "USERS" -> {
-                        items(users, key = { "usr_${it.id}" }) { user ->
+                        items(users, key = { "usr_${it.id}" }, contentType = { "admin_user" }) { user ->
                             GlassCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 accentGlow = if (user.accountBlocked) DeepBlack else BorderGrey
@@ -456,7 +456,7 @@ fun AdminDashboardScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        items(tasks, key = { "adm_task_${it.id}" }) { task ->
+                        items(tasks, key = { "adm_task_${it.id}" }, contentType = { "admin_task" }) { task ->
                             GlassCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
@@ -519,7 +519,7 @@ fun AdminDashboardScreen(
                                 }
                             }
                         } else {
-                            items(submissions, key = { "sub_${it.id}" }) { sub ->
+                            items(submissions, key = { "sub_${it.id}" }, contentType = { "admin_submission" }) { sub ->
                                 GlassCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     accentGlow = if (sub.status == "APPROVED") ElectricBlue else BorderGrey
@@ -583,7 +583,7 @@ fun AdminDashboardScreen(
                                 )
                             }
                         }
-                        items(adClaims, key = { "ad_${it.id}" }) { claim ->
+                        items(adClaims, key = { "ad_${it.id}" }, contentType = { "admin_ad_claim" }) { claim ->
                             val isAutoVerified = claim.status == "VERIFIED" || claim.status == "CREDITED"
                             GlassCard(
                                 modifier = Modifier.fillMaxWidth(),
@@ -631,7 +631,7 @@ fun AdminDashboardScreen(
                     }
 
                     "REFERRALS" -> {
-                        items(referrals, key = { "ref_${it.id}" }) { ref ->
+                        items(referrals, key = { "ref_${it.id}" }, contentType = { "admin_referral" }) { ref ->
                             GlassCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(
@@ -701,7 +701,7 @@ fun AdminDashboardScreen(
                     }
 
                     "LEDGER" -> {
-                        items(transactions, key = { "adm_tx_${it.id}" }) { tx ->
+                        items(transactions, key = { "adm_tx_${it.id}" }, contentType = { "admin_tx" }) { tx ->
                             TransactionRowCard(tx)
                         }
                     }

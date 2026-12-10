@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_maxtask_icon_1796887578478"
+        android:drawable="@drawable/ic_maxtask_app_icon"
         android:gravity="center" />
 </layer-list>
