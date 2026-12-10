@@ -4,11 +4,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import android.util.Patterns
 import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -20,6 +23,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,9 +62,37 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 private fun safeCurrentUser(): FirebaseUser? = runCatching { Firebase.auth.currentUser }.getOrNull()
 
+private fun buildFullAccountPickerRequest(clientId: String): GetCredentialRequest {
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(clientId)
+        .setAutoSelectEnabled(false)
+        .build()
+    return GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+}
+
+private suspend fun exchangeGoogleCredentialForFirebaseUser(cred: Credential): FirebaseUser? {
+    if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+        val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+        if (idToken.isBlank()) {
+            throw IllegalStateException("Google Sign-In returned an empty ID token. Please try again.")
+        }
+        return withContext(NonCancellable) {
+            val result = FirebaseAuth.getInstance()
+                .signInWithCredential(GoogleAuthProvider.getCredential(idToken, null))
+                .await()
+            result.user ?: safeCurrentUser()
+        }
+    }
+    throw IllegalStateException("Unexpected credential type (${cred.type}) returned by Google Sign-In.")
+}
+
 /**
- * Silent auto sign-in for returning authorized Google accounts using a single
- * GetGoogleIdOption per GetCredentialRequest.
+ * Checks for an existing Google credential using the full account picker
+ * (filterByAuthorizedAccounts = false, autoSelectEnabled = false) to avoid
+ * stale "[16] Account reauth failed" token errors.
  */
 fun attemptAutoSignIn(
     context: Context,
@@ -98,16 +130,9 @@ fun attemptAutoSignIn(
     }
 
     val request = try {
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(true)
-            .setServerClientId(clientId)
-            .setAutoSelectEnabled(true)
-            .build()
-        GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
+        buildFullAccountPickerRequest(clientId)
     } catch (t: Throwable) {
-        Log.w("Auth", "Failed to build silent Google ID request: ${t.message}", t)
+        Log.w("Auth", "Failed to build Google ID request: ${t.message}", t)
         onUnauthenticated()
         return
     }
@@ -115,23 +140,13 @@ fun attemptAutoSignIn(
     scope.launch {
         try {
             val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                val signedInUser = withContext(NonCancellable) {
-                    val result = Firebase.auth
-                        .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
-                        .await()
-                    result.user ?: safeCurrentUser()
+            val signedInUser = exchangeGoogleCredentialForFirebaseUser(cred)
+            withContext(Dispatchers.Main.immediate) {
+                if (signedInUser != null) {
+                    onAuthSuccess(signedInUser)
+                } else {
+                    onUnauthenticated()
                 }
-                withContext(Dispatchers.Main.immediate) {
-                    if (signedInUser != null) {
-                        onAuthSuccess(signedInUser)
-                    } else {
-                        onUnauthenticated()
-                    }
-                }
-            } else {
-                withContext(Dispatchers.Main.immediate) { onUnauthenticated() }
             }
         } catch (e: CancellationException) {
             val activeUser = safeCurrentUser()
@@ -142,10 +157,10 @@ fun attemptAutoSignIn(
             }
             throw e
         } catch (e: NoCredentialException) {
-            Log.d("Auth", "No authorized Google credential for silent sign-in: ${e.message}")
+            Log.d("Auth", "No Google credential selected: ${e.message}")
             withContext(Dispatchers.Main.immediate) { onUnauthenticated() }
         } catch (t: Throwable) {
-            Log.w("Auth", "Silent auto sign-in skipped: ${t.message}", t)
+            Log.w("Auth", "Auto sign-in skipped: ${t.message}", t)
             val activeUser = safeCurrentUser()
             withContext(Dispatchers.Main.immediate) {
                 if (activeUser != null) {
@@ -159,8 +174,12 @@ fun attemptAutoSignIn(
 }
 
 /**
- * Interactive Google Sign-In using GetSignInWithGoogleOption exclusively (one option per request
- * for Android API 36 bottom-sheet responsiveness).
+ * Interactive Google Sign-In:
+ * Launches Credential Manager with a single option per GetCredentialRequest.
+ * Uses GetGoogleIdOption(filterByAuthorizedAccounts = false, autoSelectEnabled = false)
+ * so the full Google Account Picker is always shown (avoiding "[16] Account reauth failed"),
+ * and falls back cleanly to GetSignInWithGoogleOption if the primary picker throws a
+ * non-cancellation credential error.
  */
 fun onGoogleSignInClicked(
     context: Context,
@@ -195,45 +214,50 @@ fun onGoogleSignInClicked(
         return
     }
 
-    val request = try {
+    val fullPickerRequest = try {
+        buildFullAccountPickerRequest(clientId)
+    } catch (t: Throwable) {
+        Log.e("Auth", "Failed to build GetGoogleIdOption request", t)
+        onAuthError("Google Sign-In setup error (${t.javaClass.simpleName}): ${t.localizedMessage ?: "invalid client ID"}")
+        return
+    }
+
+    val buttonSignInRequest = try {
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
             .build()
     } catch (t: Throwable) {
-        Log.e("Auth", "Failed to build Google Sign-In request", t)
-        onAuthError("Google Sign-In setup error (${t.javaClass.simpleName}): ${t.localizedMessage ?: "invalid client ID"}")
-        return
+        Log.w("Auth", "Could not prebuild fallback GetSignInWithGoogleOption request: ${t.message}")
+        null
     }
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                if (idToken.isBlank()) {
-                    withContext(Dispatchers.Main.immediate) {
-                        onAuthError("Google Sign-In returned an empty ID token. Please try again.")
-                    }
-                    return@launch
+            val credential = try {
+                credentialManager.getCredential(activity, fullPickerRequest).credential
+            } catch (cancel: GetCredentialCancellationException) {
+                throw cancel
+            } catch (primaryErr: GetCredentialException) {
+                Log.w(
+                    "Auth",
+                    "Primary Google Account Picker failed (${primaryErr.javaClass.simpleName}: ${primaryErr.message}); retrying with GetSignInWithGoogleOption",
+                    primaryErr
+                )
+                if (buttonSignInRequest != null) {
+                    credentialManager.getCredential(activity, buttonSignInRequest).credential
+                } else {
+                    throw primaryErr
                 }
-                val signedInUser = withContext(NonCancellable) {
-                    val result = Firebase.auth
-                        .signInWithCredential(GoogleAuthProvider.getCredential(idToken, null))
-                        .await()
-                    result.user ?: safeCurrentUser()
-                }
-                withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    if (signedInUser != null) {
-                        Log.i("Auth", "Google Sign-In succeeded for uid=${signedInUser.uid}")
-                        onAuthSuccess(signedInUser)
-                    } else {
-                        onAuthError("Signed in with Google, but FirebaseAuth returned a null user. Please try again.")
-                    }
-                }
-            } else {
-                withContext(Dispatchers.Main.immediate) {
-                    onAuthError("Unexpected credential type (${cred.type}) returned by Google Sign-In.")
+            }
+
+            val signedInUser = exchangeGoogleCredentialForFirebaseUser(credential)
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (signedInUser != null) {
+                    Log.i("Auth", "Google Sign-In succeeded for uid=${signedInUser.uid}")
+                    onAuthSuccess(signedInUser)
+                } else {
+                    onAuthError("Signed in with Google, but FirebaseAuth returned a null user. Please try again.")
                 }
             }
         } catch (e: GetCredentialCancellationException) {
@@ -265,6 +289,133 @@ fun onGoogleSignInClicked(
                 } else {
                     onAuthError(exactMessage)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Signs in an existing user using Firebase Email & Password authentication.
+ */
+fun onEmailSignInClicked(
+    email: String,
+    password: String,
+    onAuthSuccess: (FirebaseUser) -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val cleanEmail = email.trim()
+    if (cleanEmail.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+        onAuthError("Please enter a valid email address.")
+        return
+    }
+    if (password.isBlank()) {
+        onAuthError("Please enter your password.")
+        return
+    }
+
+    scope.launch {
+        try {
+            val signedInUser = withContext(NonCancellable) {
+                val result = FirebaseAuth.getInstance()
+                    .signInWithEmailAndPassword(cleanEmail, password)
+                    .await()
+                result.user ?: safeCurrentUser()
+            }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (signedInUser != null) {
+                    Log.i("Auth", "Email Sign-In succeeded for uid=${signedInUser.uid}")
+                    onAuthSuccess(signedInUser)
+                } else {
+                    onAuthError("Sign-in succeeded, but Firebase returned a null user. Please try again.")
+                }
+            }
+        } catch (e: CancellationException) {
+            val activeUser = safeCurrentUser()
+            if (activeUser != null) {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    onAuthSuccess(activeUser)
+                }
+            }
+            throw e
+        } catch (t: Throwable) {
+            Log.e("Auth", "Email Sign-In failed", t)
+            val detail = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to sign in with email and password."
+            withContext(Dispatchers.Main.immediate) {
+                onAuthError(detail)
+            }
+        }
+    }
+}
+
+/**
+ * Creates a new user account using Firebase Email & Password authentication
+ * and optionally sets the user's display name before navigating immediately.
+ */
+fun onEmailSignUpClicked(
+    displayName: String,
+    email: String,
+    password: String,
+    confirmPassword: String,
+    onAuthSuccess: (FirebaseUser) -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val cleanName = displayName.trim()
+    val cleanEmail = email.trim()
+    if (cleanEmail.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+        onAuthError("Please enter a valid email address.")
+        return
+    }
+    if (password.length < 6) {
+        onAuthError("Password must be at least 6 characters long.")
+        return
+    }
+    if (confirmPassword != password) {
+        onAuthError("Passwords do not match.")
+        return
+    }
+
+    scope.launch {
+        try {
+            val createdUser = withContext(NonCancellable) {
+                val result = FirebaseAuth.getInstance()
+                    .createUserWithEmailAndPassword(cleanEmail, password)
+                    .await()
+                val user = result.user ?: safeCurrentUser()
+                if (user != null && cleanName.isNotBlank()) {
+                    runCatching {
+                        val profileUpdate = userProfileChangeRequest {
+                            this.displayName = cleanName.take(60)
+                        }
+                        user.updateProfile(profileUpdate).await()
+                    }.onFailure { err ->
+                        Log.w("Auth", "Display name update warning after Sign Up: ${err.message}")
+                    }
+                }
+                user
+            }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (createdUser != null) {
+                    Log.i("Auth", "Email Sign-Up succeeded for uid=${createdUser.uid}")
+                    onAuthSuccess(createdUser)
+                } else {
+                    onAuthError("Account created, but Firebase returned a null user. Please try signing in.")
+                }
+            }
+        } catch (e: CancellationException) {
+            val activeUser = safeCurrentUser()
+            if (activeUser != null) {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    onAuthSuccess(activeUser)
+                }
+            }
+            throw e
+        } catch (t: Throwable) {
+            Log.e("Auth", "Email Sign-Up failed", t)
+            val detail = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to create account."
+            withContext(Dispatchers.Main.immediate) {
+                onAuthError(detail)
             }
         }
     }
