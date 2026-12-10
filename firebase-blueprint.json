@@ -28,7 +28,7 @@
     },
     "AppSettings": {
       "title": "AppSettings",
-      "description": "Global admin-controlled platform settings for ads, referrals, tasks, and withdrawals",
+      "description": "Global admin-controlled platform settings for ads, referrals, redeem codes, tasks, and UPI withdrawals",
       "type": "object",
       "properties": {
         "adsEnabled": { "type": "boolean" },
@@ -36,12 +36,19 @@
         "rewardPerAd": { "type": "integer" },
         "adPlacement": { "type": "string" },
         "adFrequencyMinutes": { "type": "integer" },
-        "rewardedAdUnitId": { "type": "string" },
+        "admobAppId": { "type": "string", "description": "Admin-managed AdMob App ID (build-time Manifest ID)" },
+        "rewardedAdUnitId": { "type": "string", "description": "Live Rewarded Ad Unit ID fetched dynamically" },
+        "admobTestMode": { "type": "boolean", "description": "Uses Google official test rewarded ad unit during development" },
         "referralsEnabled": { "type": "boolean" },
         "referralBonusCoins": { "type": "integer" },
         "referralConditionText": { "type": "string" },
         "maxReferralRewards": { "type": "integer" },
+        "redeemEnabled": { "type": "boolean" },
+        "defaultRedeemExpiryDays": { "type": "integer" },
+        "maxRedeemRewardCoins": { "type": "integer" },
         "minWithdrawalCoins": { "type": "integer" },
+        "maxWithdrawalCoins": { "type": "integer" },
+        "withdrawalRulesText": { "type": "string" },
         "tasksEnabled": { "type": "boolean" },
         "withdrawalsEnabled": { "type": "boolean" },
         "maintenanceMode": { "type": "boolean" },
@@ -53,12 +60,19 @@
         "rewardPerAd",
         "adPlacement",
         "adFrequencyMinutes",
+        "admobAppId",
         "rewardedAdUnitId",
+        "admobTestMode",
         "referralsEnabled",
         "referralBonusCoins",
         "referralConditionText",
         "maxReferralRewards",
+        "redeemEnabled",
+        "defaultRedeemExpiryDays",
+        "maxRedeemRewardCoins",
         "minWithdrawalCoins",
+        "maxWithdrawalCoins",
+        "withdrawalRulesText",
         "tasksEnabled",
         "withdrawalsEnabled",
         "maintenanceMode",
@@ -77,10 +91,13 @@
         "referralCode": { "type": "string" },
         "referredByCode": { "type": "string" },
         "availableBalance": { "type": "integer" },
+        "reservedBalance": { "type": "integer" },
         "totalEarned": { "type": "integer" },
         "totalReferralEarnings": { "type": "integer" },
         "adsCompletedTotal": { "type": "integer" },
         "accountBlocked": { "type": "boolean" },
+        "activeWithdrawalId": { "type": "string" },
+        "lastRedeemCode": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -109,6 +126,48 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "RedeemCode": {
+      "title": "RedeemCode",
+      "description": "Admin-managed reward redeem code with expiry and usage cap",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" },
+        "note": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "rewardCoins",
+        "maxUses",
+        "usedCount",
+        "expiresAt",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RedeemRedemption": {
+      "title": "RedeemRedemption",
+      "description": "Immutable per-user redeem code claim keyed by {code}_{userId}",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "userId", "userName", "userEmail", "rewardCoins", "createdAt"]
     },
     "TaskItem": {
       "title": "TaskItem",
@@ -227,7 +286,7 @@
     },
     "WithdrawalRequest": {
       "title": "WithdrawalRequest",
-      "description": "User UPI withdrawal request reviewed by admin",
+      "description": "User UPI withdrawal request with balance reservation and manual payout verification",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -235,8 +294,12 @@
         "userName": { "type": "string" },
         "upiId": { "type": "string" },
         "amountCoins": { "type": "integer" },
-        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "PROCESSING", "PAID", "REJECTED"] },
+        "amountReserved": { "type": "boolean" },
+        "reservedRefunded": { "type": "boolean" },
+        "paymentReference": { "type": "string" },
         "adminNote": { "type": "string" },
+        "paidAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -247,6 +310,8 @@
         "upiId",
         "amountCoins",
         "status",
+        "amountReserved",
+        "reservedRefunded",
         "createdAt",
         "updatedAt"
       ]
@@ -257,7 +322,7 @@
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
-        "type": { "type": "string", "enum": ["TASK_REWARD", "AD_REWARD", "REFERRAL_BONUS", "WITHDRAWAL", "ADMIN_ADJUSTMENT"] },
+        "type": { "type": "string", "enum": ["TASK_REWARD", "AD_REWARD", "REFERRAL_BONUS", "REDEEM_CODE", "WITHDRAWAL", "WITHDRAWAL_REFUND", "ADMIN_ADJUSTMENT"] },
         "direction": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
         "amountCoins": { "type": "integer" },
         "title": { "type": "string" },
@@ -303,7 +368,7 @@
       "properties": {
         "title": { "type": "string" },
         "body": { "type": "string" },
-        "category": { "type": "string", "enum": ["TASK", "AD", "REFERRAL", "WITHDRAWAL", "ANNOUNCEMENT"] },
+        "category": { "type": "string", "enum": ["TASK", "AD", "REFERRAL", "REDEEM", "WITHDRAWAL", "ANNOUNCEMENT"] },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -348,6 +413,14 @@
       "schema": { "$ref": "#/entities/ReferralCodeLookup" },
       "description": "Referral code owner lookup without PII exposure"
     },
+    "/redeem_codes/{code}": {
+      "schema": { "$ref": "#/entities/RedeemCode" },
+      "description": "Admin-managed reward redeem codes keyed by uppercase code"
+    },
+    "/redeem_redemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/RedeemRedemption" },
+      "description": "Immutable per-user redeem records keyed by {code}_{userId}"
+    },
     "/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/TaskItem" },
       "description": "Admin-managed tasks"
@@ -366,7 +439,7 @@
     },
     "/withdrawals/{withdrawalId}": {
       "schema": { "$ref": "#/entities/WithdrawalRequest" },
-      "description": "UPI withdrawal requests"
+      "description": "UPI withdrawal requests with reservation and manual payout verification"
     },
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/WalletTransaction" },

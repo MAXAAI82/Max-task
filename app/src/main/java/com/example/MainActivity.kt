@@ -2,6 +2,9 @@ package com.example
 
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -48,13 +51,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -110,7 +117,6 @@ class MainActivity : ComponentActivity() {
                 AndroidColor.TRANSPARENT
             )
         )
-        adManager.initializeSdk(this)
         setContent {
             MaxTaskTheme {
                 MaxTaskAppRoot(adManager = adManager)
@@ -121,15 +127,46 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MaxTaskAppRoot(adManager: RewardedAdManager) {
-    var splashFinished by remember { mutableStateOf(false) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var splashFinished by rememberSaveable { mutableStateOf(false) }
+    var signedInUid by rememberSaveable { mutableStateOf(Firebase.auth.currentUser?.uid) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
+    // Single source of truth: stays active even while Google Account Chooser pauses the Activity
     DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+        val mainHandler = Handler(Looper.getMainLooper())
+        val syncUid: (FirebaseAuth) -> Unit = { firebaseAuth ->
+            val uid = firebaseAuth.currentUser?.uid
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                if (signedInUid != uid) signedInUid = uid
+            } else {
+                mainHandler.post {
+                    if (signedInUid != uid) signedInUid = uid
+                }
+            }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        val authListener = FirebaseAuth.AuthStateListener(syncUid)
+        val idTokenListener = FirebaseAuth.IdTokenListener(syncUid)
+        Firebase.auth.addAuthStateListener(authListener)
+        Firebase.auth.addIdTokenListener(idTokenListener)
+        syncUid(Firebase.auth)
+        onDispose {
+            Firebase.auth.removeAuthStateListener(authListener)
+            Firebase.auth.removeIdTokenListener(idTokenListener)
+        }
+    }
+
+    // Re-check FirebaseAuth when returning from the Google Account Chooser overlay
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val liveUid = Firebase.auth.currentUser?.uid
+                if (liveUid != signedInUid) {
+                    signedInUid = liveUid
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     if (!splashFinished) {
@@ -137,17 +174,21 @@ fun MaxTaskAppRoot(adManager: RewardedAdManager) {
         return
     }
 
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    val activeUid = signedInUid ?: Firebase.auth.currentUser?.uid
+    if (activeUid.isNullOrBlank()) {
+        AuthScreen(
+            onAuthSuccess = { user ->
+                // Navigate immediately to Home; Firestore profile sync runs asynchronously inside AuthenticatedMaxTaskShell
+                signedInUid = user.uid
+            }
+        )
     } else {
-        val uid = user.uid
         // Key by uid so account switches / sign-out cleanly dispose all Firestore listeners
-        key(uid) {
+        key(activeUid) {
             AuthenticatedMaxTaskShell(
-                currentUserId = uid,
+                currentUserId = activeUid,
                 adManager = adManager,
-                onSignedOut = { currentUser = null }
+                onSignedOut = { signedInUid = null }
             )
         }
     }
@@ -197,12 +238,15 @@ private fun AuthenticatedMaxTaskShell(
     val referralsState by viewModel.referralsState.collectAsStateWithLifecycle()
     val myReferralClaimState by viewModel.myReferralClaimState.collectAsStateWithLifecycle()
     val withdrawalsState by viewModel.withdrawalsState.collectAsStateWithLifecycle()
+    val redemptionsState by viewModel.redemptionsState.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
     val bannersState by viewModel.bannersState.collectAsStateWithLifecycle()
     val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val adLoadState by viewModel.adLoadState.collectAsStateWithLifecycle()
+    val walletSuccessEvent by viewModel.walletSuccessEvent.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val errorToast by viewModel.errorToast.collectAsStateWithLifecycle()
     val actionBusy by viewModel.actionBusy.collectAsStateWithLifecycle()
 
     LaunchedEffect(statusBanner) {
@@ -210,6 +254,14 @@ private fun AuthenticatedMaxTaskShell(
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearStatusBanner()
+        }
+    }
+
+    LaunchedEffect(errorToast) {
+        val err = errorToast
+        if (!err.isNullOrBlank()) {
+            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+            viewModel.clearErrorToast()
         }
     }
 
@@ -221,6 +273,7 @@ private fun AuthenticatedMaxTaskShell(
     val referrals = (referralsState as? UiState.Success)?.data.orEmpty()
     val myReferralClaim = (myReferralClaimState as? UiState.Success)?.data
     val withdrawals = (withdrawalsState as? UiState.Success)?.data.orEmpty()
+    val redemptions = (redemptionsState as? UiState.Success)?.data.orEmpty()
     val transactions = (transactionsState as? UiState.Success)?.data.orEmpty()
     val banners = (bannersState as? UiState.Success)?.data.orEmpty()
     val announcements = (announcementsState as? UiState.Success)?.data.orEmpty()
@@ -230,6 +283,8 @@ private fun AuthenticatedMaxTaskShell(
         AdminFlowContainer(
             currentUserId = currentUserId,
             currentSettings = settings,
+            todayDateKey = viewModel.todayDateKey(),
+            adManager = adManager,
             onExit = { showAdminFlow = false }
         )
         return
@@ -345,9 +400,13 @@ private fun AuthenticatedMaxTaskShell(
                                 submissions = submissions,
                                 adClaims = adClaims,
                                 withdrawals = withdrawals,
+                                redemptions = redemptions,
                                 transactions = transactions,
+                                successEvent = walletSuccessEvent,
                                 actionBusy = actionBusy,
-                                onRequestWithdrawal = viewModel::requestWithdrawal
+                                onRedeemCode = viewModel::redeemCode,
+                                onRequestWithdrawal = viewModel::requestWithdrawal,
+                                onDismissSuccessEvent = viewModel::clearWalletSuccessEvent
                             )
 
                             "profile" -> ProfileScreen(
@@ -405,8 +464,11 @@ private fun AuthenticatedMaxTaskShell(
 private fun AdminFlowContainer(
     currentUserId: String,
     currentSettings: AppSettings,
+    todayDateKey: String,
+    adManager: RewardedAdManager,
     onExit: () -> Unit
 ) {
+    val context = LocalContext.current
     val adminViewModel: AdminViewModel = viewModel(
         key = "admin_$currentUserId",
         factory = viewModelFactory {
@@ -425,6 +487,7 @@ private fun AdminFlowContainer(
     val sessionState by adminViewModel.sessionState.collectAsStateWithLifecycle()
     val feedback by adminViewModel.feedback.collectAsStateWithLifecycle()
     val busy by adminViewModel.busy.collectAsStateWithLifecycle()
+    val adConfigTestState by adManager.configTestState.collectAsStateWithLifecycle()
 
     if (sessionState is AdminSessionState.Unlocked) {
         val usersState by adminViewModel.allUsers.collectAsStateWithLifecycle()
@@ -432,6 +495,8 @@ private fun AdminFlowContainer(
         val subsState by adminViewModel.allSubmissions.collectAsStateWithLifecycle()
         val adsState by adminViewModel.allAdClaims.collectAsStateWithLifecycle()
         val refsState by adminViewModel.allReferrals.collectAsStateWithLifecycle()
+        val redeemCodesState by adminViewModel.allRedeemCodes.collectAsStateWithLifecycle()
+        val redeemRedemptionsState by adminViewModel.allRedeemRedemptions.collectAsStateWithLifecycle()
         val wdState by adminViewModel.allWithdrawals.collectAsStateWithLifecycle()
         val txState by adminViewModel.allTransactions.collectAsStateWithLifecycle()
         val bannersState by adminViewModel.allBanners.collectAsStateWithLifecycle()
@@ -443,14 +508,19 @@ private fun AdminFlowContainer(
             submissions = (subsState as? UiState.Success)?.data.orEmpty(),
             adClaims = (adsState as? UiState.Success)?.data.orEmpty(),
             referrals = (refsState as? UiState.Success)?.data.orEmpty(),
+            redeemCodes = (redeemCodesState as? UiState.Success)?.data.orEmpty(),
+            redeemRedemptions = (redeemRedemptionsState as? UiState.Success)?.data.orEmpty(),
             withdrawals = (wdState as? UiState.Success)?.data.orEmpty(),
             transactions = (txState as? UiState.Success)?.data.orEmpty(),
             banners = (bannersState as? UiState.Success)?.data.orEmpty(),
             announcements = (annState as? UiState.Success)?.data.orEmpty(),
             settings = currentSettings,
+            todayDateKey = todayDateKey,
+            adConfigTestState = adConfigTestState,
             feedback = feedback,
             busy = busy,
             onClearFeedback = adminViewModel::clearFeedback,
+            onShowMessage = adminViewModel::showFeedback,
             onToggleUserBlocked = adminViewModel::toggleUserBlocked,
             onAdjustWallet = adminViewModel::adjustWallet,
             onSaveTask = adminViewModel::saveTask,
@@ -459,12 +529,19 @@ private fun AdminFlowContainer(
             onReviewSubmission = adminViewModel::reviewSubmission,
             onReviewAdClaim = adminViewModel::reviewAdClaim,
             onReviewReferral = adminViewModel::reviewReferral,
-            onReviewWithdrawal = adminViewModel::reviewWithdrawal,
+            onCreateRedeemCode = adminViewModel::createRedeemCode,
+            onToggleRedeemCodeActive = adminViewModel::toggleRedeemCodeActive,
+            onDeleteRedeemCode = adminViewModel::deleteRedeemCode,
+            onUpdateWithdrawalStatus = adminViewModel::updateWithdrawalStatus,
             onSaveBanner = adminViewModel::saveBanner,
             onDeleteBanner = adminViewModel::deleteBanner,
             onPublishAnnouncement = adminViewModel::publishAnnouncement,
             onDeleteAnnouncement = adminViewModel::deleteAnnouncement,
             onSaveSettings = adminViewModel::saveAppSettings,
+            onTestAdConfig = { adUnitId, isTestMode ->
+                adManager.testAdConfiguration(context, adUnitId, isTestMode)
+            },
+            onResetAdConfigTest = adManager::resetConfigTestState,
             onExit = onExit
         )
     } else {

@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
+import com.example.data.model.DEFAULT_ADMOB_APP_ID
+import com.example.data.model.DEFAULT_REWARDED_AD_UNIT_ID
 import com.example.data.model.PromoBanner
 import com.example.data.model.TaskItem
 import com.example.ui.components.GlassCard
@@ -350,7 +352,13 @@ fun AdminGlobalSettingsPanel(
     var referralCondition by remember(current) { mutableStateOf(current.referralConditionText) }
     var maxReferrals by remember(current) { mutableStateOf(current.maxReferralRewards.toString()) }
 
+    var redeemEnabled by remember(current) { mutableStateOf(current.redeemEnabled) }
+    var defaultRedeemExpiryDays by remember(current) { mutableStateOf(current.defaultRedeemExpiryDays.toString()) }
+    var maxRedeemReward by remember(current) { mutableStateOf(current.maxRedeemRewardCoins.toString()) }
+
     var minWithdrawal by remember(current) { mutableStateOf(current.minWithdrawalCoins.toString()) }
+    var maxWithdrawal by remember(current) { mutableStateOf(current.maxWithdrawalCoins.toString()) }
+    var withdrawalRules by remember(current) { mutableStateOf(current.withdrawalRulesText) }
     var tasksEnabled by remember(current) { mutableStateOf(current.tasksEnabled) }
     var withdrawalsEnabled by remember(current) { mutableStateOf(current.withdrawalsEnabled) }
     var maintenanceMode by remember(current) { mutableStateOf(current.maintenanceMode) }
@@ -383,10 +391,52 @@ fun AdminGlobalSettingsPanel(
             GlassTextField(referralCondition, { referralCondition = it }, "Referral Condition", singleLine = false, maxLines = 2)
 
             Spacer(Modifier.height(4.dp))
+            ToggleRow("Enable Redeem Code System", redeemEnabled) { redeemEnabled = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassTextField(
+                    defaultRedeemExpiryDays,
+                    { if (it.all(Char::isDigit)) defaultRedeemExpiryDays = it },
+                    "Default Expiry (Days)",
+                    modifier = Modifier.weight(1f),
+                    testTagName = "admin_settings_redeem_expiry_input"
+                )
+                GlassTextField(
+                    maxRedeemReward,
+                    { if (it.all(Char::isDigit)) maxRedeemReward = it },
+                    "Max Redeem Reward",
+                    modifier = Modifier.weight(1f),
+                    testTagName = "admin_settings_max_redeem_input"
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
             ToggleRow("Enable Tasks Section", tasksEnabled) { tasksEnabled = it }
             ToggleRow("Enable UPI Withdrawals", withdrawalsEnabled) { withdrawalsEnabled = it }
             ToggleRow("Maintenance Mode", maintenanceMode) { maintenanceMode = it }
-            GlassTextField(minWithdrawal, { if (it.all(Char::isDigit)) minWithdrawal = it }, "Min Withdrawal (Coins)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassTextField(
+                    minWithdrawal,
+                    { if (it.all(Char::isDigit)) minWithdrawal = it },
+                    "Min Withdrawal",
+                    modifier = Modifier.weight(1f),
+                    testTagName = "admin_settings_min_wd_input"
+                )
+                GlassTextField(
+                    maxWithdrawal,
+                    { if (it.all(Char::isDigit)) maxWithdrawal = it },
+                    "Max Withdrawal",
+                    modifier = Modifier.weight(1f),
+                    testTagName = "admin_settings_max_wd_input"
+                )
+            }
+            GlassTextField(
+                withdrawalRules,
+                { withdrawalRules = it },
+                "UPI Withdrawal Rules",
+                singleLine = false,
+                maxLines = 3,
+                testTagName = "admin_settings_wd_rules_input"
+            )
 
             GlassPrimaryButton(
                 text = "Save Global Settings",
@@ -395,6 +445,8 @@ fun AdminGlobalSettingsPanel(
                 enabled = !busy,
                 testTagName = "admin_save_settings_button",
                 onClick = {
+                    val parsedMin = (minWithdrawal.toLongOrNull() ?: current.minWithdrawalCoins).coerceAtLeast(1L)
+                    val parsedMax = (maxWithdrawal.toLongOrNull() ?: current.maxWithdrawalCoins).coerceAtLeast(parsedMin)
                     onSave(
                         current.copy(
                             adsEnabled = adsEnabled,
@@ -402,12 +454,20 @@ fun AdminGlobalSettingsPanel(
                             rewardPerAd = rewardPerAd.toLongOrNull() ?: current.rewardPerAd,
                             adPlacement = adPlacement.trim().ifBlank { "DAILY_ADS_HUB" },
                             adFrequencyMinutes = adFrequency.toLongOrNull() ?: current.adFrequencyMinutes,
-                            rewardedAdUnitId = adUnitId.trim().ifBlank { current.rewardedAdUnitId },
+                            admobAppId = current.admobAppId.trim().ifBlank { DEFAULT_ADMOB_APP_ID },
+                            rewardedAdUnitId = adUnitId.trim().ifBlank {
+                                current.rewardedAdUnitId.ifBlank { DEFAULT_REWARDED_AD_UNIT_ID }
+                            },
                             referralsEnabled = referralsEnabled,
                             referralBonusCoins = referralBonus.toLongOrNull() ?: current.referralBonusCoins,
                             referralConditionText = referralCondition.trim().ifBlank { current.referralConditionText },
                             maxReferralRewards = maxReferrals.toLongOrNull() ?: current.maxReferralRewards,
-                            minWithdrawalCoins = minWithdrawal.toLongOrNull() ?: current.minWithdrawalCoins,
+                            redeemEnabled = redeemEnabled,
+                            defaultRedeemExpiryDays = (defaultRedeemExpiryDays.toLongOrNull() ?: current.defaultRedeemExpiryDays).coerceIn(1L, 3650L),
+                            maxRedeemRewardCoins = (maxRedeemReward.toLongOrNull() ?: current.maxRedeemRewardCoins).coerceAtLeast(1L),
+                            minWithdrawalCoins = parsedMin,
+                            maxWithdrawalCoins = parsedMax,
+                            withdrawalRulesText = withdrawalRules.trim().ifBlank { current.withdrawalRulesText },
                             tasksEnabled = tasksEnabled,
                             withdrawalsEnabled = withdrawalsEnabled,
                             maintenanceMode = maintenanceMode

@@ -508,9 +508,11 @@ fun GlassStatusPill(
     modifier: Modifier = Modifier
 ) {
     val (fg, bg, border) = when (statusType.uppercase()) {
-        "APPROVED", "CREDITED", "ACTIVE", "CREDIT", "VERIFIED", "DAILY", "SOCIAL" ->
+        "APPROVED", "CREDITED", "ACTIVE", "CREDIT", "VERIFIED", "DAILY", "SOCIAL", "PAID" ->
             Triple(StatusPositiveFg, StatusPositiveBg, ElectricBlue.copy(alpha = 0.35f))
-        "REJECTED", "BLOCKED", "DEBIT", "DISABLED" ->
+        "PROCESSING" ->
+            Triple(ElectricBlue, IceBlueTint, ElectricBlue.copy(alpha = 0.55f))
+        "REJECTED", "BLOCKED", "DEBIT", "DISABLED", "EXPIRED", "DEPLETED" ->
             Triple(StatusNegativeFg, StatusNegativeBg, DeepBlack)
         "PENDING", "PENDING_VERIFICATION", "FEATURED", "SPECIAL" ->
             Triple(StatusNeutralFg, StatusNeutralBg, BorderGreyStrong)

@@ -51,16 +51,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ads.AdConfigTestState
 import com.example.data.model.AdClaim
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
 import com.example.data.model.PromoBanner
+import com.example.data.model.RedeemCode
+import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
 import com.example.data.model.WithdrawalRequest
+import java.util.Date
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassSecondaryButton
@@ -86,14 +90,19 @@ fun AdminDashboardScreen(
     submissions: List<TaskSubmission>,
     adClaims: List<AdClaim>,
     referrals: List<ReferralRecord>,
+    redeemCodes: List<RedeemCode>,
+    redeemRedemptions: List<RedeemRedemption>,
     withdrawals: List<WithdrawalRequest>,
     transactions: List<WalletTransaction>,
     banners: List<PromoBanner>,
     announcements: List<Announcement>,
     settings: AppSettings,
+    todayDateKey: String,
+    adConfigTestState: AdConfigTestState,
     feedback: String?,
     busy: Boolean,
     onClearFeedback: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onToggleUserBlocked: (UserProfile) -> Unit,
     onAdjustWallet: (userId: String, amount: Long, credit: Boolean, reason: String) -> Unit,
     onSaveTask: (String?, String, String, String, String, Long, Long, String?, Boolean) -> Unit,
@@ -102,12 +111,17 @@ fun AdminDashboardScreen(
     onReviewSubmission: (TaskSubmission, Boolean, String) -> Unit,
     onReviewAdClaim: (AdClaim, Boolean) -> Unit,
     onReviewReferral: (ReferralRecord, Boolean, Long) -> Unit,
-    onReviewWithdrawal: (WithdrawalRequest, Boolean, String) -> Unit,
+    onCreateRedeemCode: (String, Long, Long, Date, String?, Boolean) -> Unit,
+    onToggleRedeemCodeActive: (RedeemCode) -> Unit,
+    onDeleteRedeemCode: (String) -> Unit,
+    onUpdateWithdrawalStatus: (WithdrawalRequest, String, String, String?) -> Unit,
     onSaveBanner: (String?, String, String, String, String, String?, String, String, Boolean, Long) -> Unit,
     onDeleteBanner: (String) -> Unit,
     onPublishAnnouncement: (String, String, String) -> Unit,
     onDeleteAnnouncement: (String) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
+    onTestAdConfig: (adUnitId: String, isTestMode: Boolean) -> Unit,
+    onResetAdConfigTest: () -> Unit,
     onExit: () -> Unit
 ) {
     BackHandler { onExit() }
@@ -115,12 +129,14 @@ fun AdminDashboardScreen(
     val sections = remember {
         listOf(
             "OVERVIEW" to "Overview",
+            "REDEEM" to "Redeem Codes",
+            "WITHDRAWALS" to "UPI Payouts",
+            "ADMOB" to "AdMob Settings",
             "USERS" to "Users",
             "TASKS" to "Tasks",
             "SUBMISSIONS" to "Proofs",
-            "ADS" to "Ads",
+            "ADS" to "Ad Claims",
             "REFERRALS" to "Referrals",
-            "WITHDRAWALS" to "Payouts",
             "BANNERS" to "Banners",
             "LEDGER" to "Ledger",
             "SETTINGS" to "Settings"
@@ -316,8 +332,24 @@ fun AdminDashboardScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         GlassSecondaryButton(
-                                            text = "Settings",
+                                            text = "AdMob Settings",
                                             accentColor = ElectricBlue,
+                                            testTagName = "admin_quick_admob",
+                                            onClick = { selectedSection = "ADMOB" },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        GlassSecondaryButton(
+                                            text = "Redeem Codes (${redeemCodes.size})",
+                                            accentColor = ElectricBlue,
+                                            testTagName = "admin_quick_redeem",
+                                            onClick = { selectedSection = "REDEEM" },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        GlassSecondaryButton(
+                                            text = "Global Settings",
+                                            accentColor = DeepBlack,
                                             testTagName = "admin_quick_settings",
                                             onClick = { selectedSection = "SETTINGS" },
                                             modifier = Modifier.weight(1f)
@@ -325,6 +357,37 @@ fun AdminDashboardScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    "REDEEM" -> {
+                        item(key = "admin_redeem_codes_panel") {
+                            AdminRedeemCodesSection(
+                                redeemCodes = redeemCodes,
+                                redemptions = redeemRedemptions,
+                                settings = settings,
+                                busy = busy,
+                                onCreateRedeemCode = onCreateRedeemCode,
+                                onToggleRedeemCodeActive = onToggleRedeemCodeActive,
+                                onDeleteRedeemCode = onDeleteRedeemCode,
+                                onNotify = onShowMessage
+                            )
+                        }
+                    }
+
+                    "ADMOB" -> {
+                        item(key = "admob_settings_panel") {
+                            AdminAdMobSettingsSection(
+                                settings = settings,
+                                adClaims = adClaims,
+                                todayDateKey = todayDateKey,
+                                busy = busy,
+                                configTestState = adConfigTestState,
+                                onSaveSettings = onSaveSettings,
+                                onTestAdConfig = onTestAdConfig,
+                                onResetTestState = onResetAdConfigTest,
+                                onNotify = onShowMessage
+                            )
                         }
                     }
 
@@ -609,47 +672,13 @@ fun AdminDashboardScreen(
                     }
 
                     "WITHDRAWALS" -> {
-                        items(withdrawals, key = { "wd_${it.id}" }) { wd ->
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                accentGlow = if (wd.status == "PENDING") ElectricBlue else BorderGrey
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(wd.upiId, fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold, color = DeepBlack)
-                                        GlassStatusPill(label = wd.status, statusType = wd.status)
-                                    }
-                                    Text(
-                                        "${wd.userName} (${wd.userEmail}) • ${wd.amountCoins} COINS",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = ElectricBlue
-                                    )
-                                    if (wd.status == "PENDING") {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            GlassPrimaryButton(
-                                                text = "Approve Payout",
-                                                icon = Icons.Rounded.Check,
-                                                enabled = !busy,
-                                                testTagName = "admin_approve_wd_${wd.id}",
-                                                onClick = { onReviewWithdrawal(wd, true, "UPI payout approved") },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            GlassSecondaryButton(
-                                                text = "Reject",
-                                                icon = Icons.Rounded.Close,
-                                                accentColor = DeepBlack,
-                                                enabled = !busy,
-                                                testTagName = "admin_reject_wd_${wd.id}",
-                                                onClick = { onReviewWithdrawal(wd, false, "Payout request declined") },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        item(key = "admin_withdrawals_panel") {
+                            AdminWithdrawalsSection(
+                                withdrawals = withdrawals,
+                                busy = busy,
+                                onUpdateWithdrawalStatus = onUpdateWithdrawalStatus,
+                                onNotify = onShowMessage
+                            )
                         }
                     }
 

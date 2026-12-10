@@ -7,6 +7,8 @@ import com.example.data.model.AdminSecurityConfig
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
 import com.example.data.model.PromoBanner
+import com.example.data.model.RedeemCode
+import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
@@ -14,6 +16,8 @@ import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
 import com.example.data.model.WithdrawalRequest
 import com.example.data.security.AdminCrypto
+import java.util.Date
+import java.util.Locale
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -186,6 +190,18 @@ class AdminRepository(
         adminUid = adminUid,
         clazz = Announcement::class.java
     ) { it.sortedByDescending { a -> a.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeAllRedeemCodes(adminUid: String): Flow<List<RedeemCode>> = observeAdminCollection(
+        collection = "redeem_codes",
+        adminUid = adminUid,
+        clazz = RedeemCode::class.java
+    ) { it.sortedByDescending { c -> c.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeAllRedeemRedemptions(adminUid: String): Flow<List<RedeemRedemption>> = observeAdminCollection(
+        collection = "redeem_redemptions",
+        adminUid = adminUid,
+        clazz = RedeemRedemption::class.java
+    ) { it.sortedByDescending { r -> r.createdAt ?: Timestamp(0, 0) } }
 
     private fun <T : Any> observeAdminCollection(
         collection: String,
@@ -655,75 +671,262 @@ class AdminRepository(
         }
     }
 
-    // --- WITHDRAWAL APPROVAL / REJECTION ---
+    // --- REDEEM CODE MANAGEMENT ---
 
-    suspend fun reviewWithdrawal(
+    suspend fun createRedeemCode(
+        codeInput: String,
+        rewardCoins: Long,
+        maxUses: Long,
+        expiresAtDate: Date,
+        note: String?,
+        active: Boolean
+    ): Result<Unit> {
+        var path = "redeem_codes"
+        return try {
+            val adminUid = requireAdminUid()
+            val cleanCode = codeInput.trim().uppercase(Locale.US)
+            require(REDEEM_CODE_REGEX.matches(cleanCode)) {
+                "Redeem code must be 3–24 uppercase letters, numbers, underscores, or hyphens."
+            }
+            require(rewardCoins in 1L..100_000L) { "Reward must be 1–100,000 coins." }
+            require(maxUses in 1L..1_000_000L) { "Total usage limit must be at least 1." }
+            require(expiresAtDate.after(Date())) { "Expiry date must be in the future." }
+
+            path = "redeem_codes/$cleanCode"
+            val docRef = db.collection("redeem_codes").document(cleanCode)
+            if (docRef.get().await().exists()) {
+                return Result.failure(IllegalStateException("Redeem code $cleanCode already exists."))
+            }
+
+            val cleanNote = note?.trim()?.takeIf { it.isNotBlank() }?.take(120)
+            val payload = mapOf(
+                "code" to cleanCode,
+                "rewardCoins" to rewardCoins,
+                "maxUses" to maxUses,
+                "usedCount" to 0L,
+                "expiresAt" to Timestamp(expiresAtDate),
+                "active" to active,
+                "note" to cleanNote,
+                "createdBy" to adminUid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleRedeemCodeActive(code: String, active: Boolean): Result<Unit> {
+        val path = "redeem_codes/$code"
+        return try {
+            requireAdminUid()
+            db.collection("redeem_codes").document(code).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteRedeemCode(code: String): Result<Unit> {
+        val path = "redeem_codes/$code"
+        return try {
+            requireAdminUid()
+            db.collection("redeem_codes").document(code).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- MULTI-STAGE UPI WITHDRAWAL MANAGEMENT ---
+    // Enforces: PENDING -> APPROVED -> PROCESSING -> PAID (manual verification only),
+    // and exact-once atomic refund of reserved funds upon REJECTED.
+
+    suspend fun updateWithdrawalStatus(
         request: WithdrawalRequest,
-        approve: Boolean,
-        adminNote: String
+        nextStatus: String,
+        adminNote: String,
+        paymentReference: String? = null
     ): Result<Unit> {
         val path = "withdrawals/${request.id}"
         return try {
             requireAdminUid()
+            require(nextStatus in listOf("APPROVED", "PROCESSING", "PAID", "REJECTED")) {
+                "Unsupported withdrawal status: $nextStatus"
+            }
+            val cleanRef = paymentReference?.trim()?.takeIf { it.isNotBlank() }?.take(120)
+            if (nextStatus == "PAID") {
+                require(!cleanRef.isNullOrBlank() && cleanRef.length >= 4) {
+                    "Enter the verified UPI UTR / transaction reference (min 4 chars) before marking as Paid."
+                }
+            }
             val cleanNote = adminNote.trim().take(300).ifBlank {
-                if (approve) "UPI payout approved and processed" else "Withdrawal request rejected"
+                when (nextStatus) {
+                    "APPROVED" -> "Approved for UPI payout queue — awaiting transfer verification"
+                    "PROCESSING" -> "UPI payout initiated via bank/payment provider"
+                    "PAID" -> "UPI payment verified & completed (Ref: $cleanRef)"
+                    else -> "Withdrawal request rejected"
+                }
             }
 
             db.runTransaction { tx ->
                 val wdRef = db.collection("withdrawals").document(request.id)
                 val wdSnap = tx.get(wdRef)
-                val status = wdSnap.getString("status") ?: "PENDING"
-                check(status == "PENDING") { "Withdrawal already finalized." }
+                check(wdSnap.exists()) { "Withdrawal request not found." }
+
+                val currentStatus = wdSnap.getString("status") ?: "PENDING"
+                val amountCoins = wdSnap.getLong("amountCoins") ?: request.amountCoins
+                val upiId = wdSnap.getString("upiId") ?: request.upiId
+                val amountReserved = wdSnap.getBoolean("amountReserved") == true
+                val reservedRefunded = wdSnap.getBoolean("reservedRefunded") == true
+
+                val allowed = when (currentStatus) {
+                    "PENDING" -> nextStatus in listOf("APPROVED", "REJECTED")
+                    "APPROVED" -> nextStatus in listOf("PROCESSING", "PAID", "REJECTED")
+                    "PROCESSING" -> nextStatus in listOf("PAID", "REJECTED")
+                    else -> false
+                }
+                check(allowed) {
+                    if (currentStatus == "PENDING" && nextStatus == "PAID") {
+                        "Approve the withdrawal first before confirming manual UPI payment."
+                    } else {
+                        "Invalid status transition from $currentStatus to $nextStatus."
+                    }
+                }
 
                 val userRef = db.collection("users").document(request.userId)
                 val userSnap = tx.get(userRef)
+                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
+                val currentReserved = userSnap.getLong("reservedBalance") ?: 0L
+                val activeWdId = userSnap.getString("activeWithdrawalId")
 
-                if (approve) {
-                    val balance = userSnap.getLong("availableBalance") ?: 0L
-                    check(balance >= request.amountCoins) {
-                        "User balance ($balance) is lower than requested payout (${request.amountCoins})."
-                    }
-                    tx.update(
-                        userRef,
-                        mapOf(
-                            "availableBalance" to (balance - request.amountCoins),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    val txRef = db.collection("transactions").document()
-                    tx.set(
-                        txRef,
-                        mapOf(
-                            "userId" to request.userId,
-                            "type" to "WITHDRAWAL",
-                            "direction" to "DEBIT",
-                            "amountCoins" to request.amountCoins,
-                            "title" to "UPI Payout to ${request.upiId}".take(120),
-                            "referenceId" to request.id,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    )
+                val wdUpdate = mutableMapOf<String, Any?>(
+                    "status" to nextStatus,
+                    "adminNote" to cleanNote,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanRef != null) {
+                    wdUpdate["paymentReference"] = cleanRef
                 }
 
-                tx.update(
-                    wdRef,
-                    mapOf(
-                        "status" to if (approve) "APPROVED" else "REJECTED",
-                        "adminNote" to cleanNote,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+                when (nextStatus) {
+                    "PAID" -> {
+                        wdUpdate["paidAt"] = FieldValue.serverTimestamp()
+                        if (amountReserved) {
+                            val userUpdate = mutableMapOf<String, Any?>(
+                                "reservedBalance" to (currentReserved - amountCoins).coerceAtLeast(0L),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            if (activeWdId == request.id) {
+                                userUpdate["activeWithdrawalId"] = null
+                            }
+                            tx.update(userRef, userUpdate)
+                        } else {
+                            // Legacy pre-reservation withdrawal: debit on verified payout
+                            check(currentBalance >= amountCoins) {
+                                "User balance ($currentBalance) is lower than requested payout ($amountCoins)."
+                            }
+                            val userUpdate = mutableMapOf<String, Any?>(
+                                "availableBalance" to (currentBalance - amountCoins),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            if (activeWdId == request.id) {
+                                userUpdate["activeWithdrawalId"] = null
+                            }
+                            tx.update(userRef, userUpdate)
+                            val txRef = db.collection("transactions").document("wd_paid_${request.id}")
+                            tx.set(
+                                txRef,
+                                mapOf(
+                                    "userId" to request.userId,
+                                    "type" to "WITHDRAWAL",
+                                    "direction" to "DEBIT",
+                                    "amountCoins" to amountCoins,
+                                    "title" to "UPI Payout to $upiId (Ref: $cleanRef)".take(120),
+                                    "referenceId" to request.id,
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                    }
 
+                    "REJECTED" -> {
+                        if (amountReserved && !reservedRefunded) {
+                            // Return reserved amount to availableBalance EXACTLY ONCE
+                            wdUpdate["reservedRefunded"] = true
+                            val userUpdate = mutableMapOf<String, Any?>(
+                                "availableBalance" to (currentBalance + amountCoins),
+                                "reservedBalance" to (currentReserved - amountCoins).coerceAtLeast(0L),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            if (activeWdId == request.id) {
+                                userUpdate["activeWithdrawalId"] = null
+                            }
+                            tx.update(userRef, userUpdate)
+
+                            val refundTxRef = db.collection("transactions").document("wd_refund_${request.id}")
+                            tx.set(
+                                refundTxRef,
+                                mapOf(
+                                    "userId" to request.userId,
+                                    "type" to "WITHDRAWAL_REFUND",
+                                    "direction" to "CREDIT",
+                                    "amountCoins" to amountCoins,
+                                    "title" to "Withdrawal Refund ($upiId)".take(120),
+                                    "referenceId" to request.id,
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        } else if (activeWdId == request.id) {
+                            tx.update(
+                                userRef,
+                                mapOf(
+                                    "activeWithdrawalId" to null,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                    }
+                }
+
+                tx.update(wdRef, wdUpdate)
+
+                val (notifTitle, notifBody) = when (nextStatus) {
+                    "APPROVED" -> "Withdrawal Approved" to
+                        "$amountCoins coins to $upiId approved. Payout is queued for UPI transfer."
+                    "PROCESSING" -> "UPI Payout Processing" to
+                        "$amountCoins coins to $upiId is currently being processed."
+                    "PAID" -> "UPI Payout Paid!" to
+                        "$amountCoins coins transferred to $upiId (Ref: $cleanRef)."
+                    else -> "Withdrawal Rejected" to if (amountReserved && !reservedRefunded) {
+                        "$amountCoins coins refunded to your available wallet. Note: $cleanNote"
+                    } else {
+                        "Withdrawal of $amountCoins coins rejected: $cleanNote"
+                    }
+                }
                 val notifRef = userRef.collection("notifications").document()
                 tx.set(
                     notifRef,
                     mapOf(
-                        "title" to if (approve) "Withdrawal Approved" else "Withdrawal Rejected",
-                        "body" to if (approve) {
-                            "${request.amountCoins} coins paid to ${request.upiId}."
-                        } else {
-                            "Withdrawal of ${request.amountCoins} coins rejected: $cleanNote"
-                        },
+                        "title" to notifTitle,
+                        "body" to notifBody.take(400),
                         "category" to "WITHDRAWAL",
                         "read" to false,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -738,6 +941,16 @@ class AdminRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun reviewWithdrawal(
+        request: WithdrawalRequest,
+        approve: Boolean,
+        adminNote: String
+    ): Result<Unit> = updateWithdrawalStatus(
+        request = request,
+        nextStatus = if (approve) "APPROVED" else "REJECTED",
+        adminNote = adminNote
+    )
 
     // --- BANNERS, ANNOUNCEMENTS & GLOBAL SETTINGS ---
 
@@ -864,18 +1077,37 @@ class AdminRepository(
         val path = "app_settings/global"
         return try {
             requireAdminUid()
+            val cleanAppId = settings.admobAppId.trim()
+            val cleanUnitId = settings.rewardedAdUnitId.trim()
+            require(ADMOB_APP_ID_REGEX.matches(cleanAppId)) {
+                "Invalid ADMOB_APP_ID format. Expected ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX."
+            }
+            require(ADMOB_AD_UNIT_REGEX.matches(cleanUnitId)) {
+                "Invalid REWARDED_AD_UNIT_ID format. Expected ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX."
+            }
+            val minWd = settings.minWithdrawalCoins.coerceIn(1L, 1_000_000L)
+            val maxWd = settings.maxWithdrawalCoins.coerceIn(minWd, 10_000_000L)
             val payload = mapOf(
                 "adsEnabled" to settings.adsEnabled,
                 "dailyAdLimit" to settings.dailyAdLimit.coerceIn(0L, 100L),
                 "rewardPerAd" to settings.rewardPerAd.coerceIn(0L, 10_000L),
                 "adPlacement" to settings.adPlacement.trim().ifBlank { "DAILY_ADS_HUB" }.take(60),
                 "adFrequencyMinutes" to settings.adFrequencyMinutes.coerceIn(0L, 1440L),
-                "rewardedAdUnitId" to settings.rewardedAdUnitId.trim().take(120),
+                "admobAppId" to cleanAppId.take(120),
+                "rewardedAdUnitId" to cleanUnitId.take(120),
+                "admobTestMode" to settings.admobTestMode,
                 "referralsEnabled" to settings.referralsEnabled,
                 "referralBonusCoins" to settings.referralBonusCoins.coerceIn(0L, 100_000L),
                 "referralConditionText" to settings.referralConditionText.trim().ifBlank { "Complete first approved task" }.take(240),
                 "maxReferralRewards" to settings.maxReferralRewards.coerceIn(0L, 10_000L),
-                "minWithdrawalCoins" to settings.minWithdrawalCoins.coerceIn(1L, 1_000_000L),
+                "redeemEnabled" to settings.redeemEnabled,
+                "defaultRedeemExpiryDays" to settings.defaultRedeemExpiryDays.coerceIn(1L, 365L),
+                "maxRedeemRewardCoins" to settings.maxRedeemRewardCoins.coerceIn(1L, 100_000L),
+                "minWithdrawalCoins" to minWd,
+                "maxWithdrawalCoins" to maxWd,
+                "withdrawalRulesText" to settings.withdrawalRulesText.trim().ifBlank {
+                    "One active UPI request at a time. Funds are reserved and paid after admin verification."
+                }.take(400),
                 "tasksEnabled" to settings.tasksEnabled,
                 "withdrawalsEnabled" to settings.withdrawalsEnabled,
                 "maintenanceMode" to settings.maintenanceMode,
@@ -889,5 +1121,11 @@ class AdminRepository(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    private companion object {
+        val ADMOB_APP_ID_REGEX = Regex("^ca-app-pub-[0-9]+~[0-9]+$")
+        val ADMOB_AD_UNIT_REGEX = Regex("^ca-app-pub-[0-9]+/[0-9]+$")
+        val REDEEM_CODE_REGEX = Regex("^[A-Z0-9_\\-]{3,24}$")
     }
 }

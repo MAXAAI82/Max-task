@@ -96,6 +96,8 @@ import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlueSoft
 import com.example.ui.theme.SoftWhite
 import com.example.ui.theme.SurfaceGrey
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -199,7 +201,9 @@ fun HomeScreen(
                             color = DeepBlack
                         )
                         Text(
-                            text = profile?.displayName?.ifBlank { "Welcome back" } ?: "Syncing...",
+                            text = profile?.displayName?.ifBlank { null }
+                                ?: Firebase.auth.currentUser?.displayName?.ifBlank { null }
+                                ?: "Welcome back",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = ElectricBlue,
                             maxLines = 1,

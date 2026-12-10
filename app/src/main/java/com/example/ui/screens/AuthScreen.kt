@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -78,6 +79,9 @@ import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SoftWhite
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
 
 @Composable
@@ -153,7 +157,7 @@ fun GlassSplashScreen(
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (FirebaseUser) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -164,18 +168,29 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        val existingUser = Firebase.auth.currentUser
+        if (existingUser != null) {
+            isAutoChecking = false
+            onAuthSuccess(existingUser)
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = {
+            onAuthSuccess = { user ->
                 isAutoChecking = false
-                onAuthSuccess()
+                onAuthSuccess(user)
             },
             onUnauthenticated = {
                 isAutoChecking = false
             },
             scope = scope
         )
+        // Safety fallback so silent check never leaves the button disabled
+        delay(3500)
+        if (isAutoChecking) {
+            isAutoChecking = false
+        }
     }
 
     GlassWaterBackground {
@@ -337,17 +352,28 @@ fun AuthScreen(
                                 onGoogleSignInClicked(
                                     context = context,
                                     credentialManager = credentialManager,
-                                    onAuthSuccess = {
+                                    onAuthSuccess = { user ->
                                         isLoading = false
-                                        onAuthSuccess()
+                                        onAuthSuccess(user)
                                     },
                                     onAuthError = { msg ->
                                         isLoading = false
                                         errorMessage = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     },
                                     scope = scope,
-                                    onAuthCancelled = {
+                                    onAuthCancelled = { reason ->
                                         isLoading = false
+                                        val cancelMsg = if (!reason.isNullOrBlank()) {
+                                            "Google Sign-In cancelled: $reason"
+                                        } else {
+                                            "Google Sign-In cancelled."
+                                        }
+                                        Toast.makeText(
+                                            context,
+                                            cancelMsg,
+                                            Toast.LENGTH_LONG
+                                        ).show()
                                     }
                                 )
                             },

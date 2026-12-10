@@ -10,8 +10,4 @@
     <string name="offline_banner">Offline — reconnecting to Max Task Cloud</string>
     <string name="admin_gate_title">Restricted Admin Vault</string>
     <string name="admin_panel_title">Command Center</string>
-    <string name="default_web_client_id" translatable="false">198279744847-78o6ff1hmej98nsbv5bo3mrfdu53hb2c.apps.googleusercontent.com</string>
-    <string name="google_app_id" translatable="false">1:198279744847:android:5c17462e8cd1fbbf97893a</string>
-    
-
 </resources>

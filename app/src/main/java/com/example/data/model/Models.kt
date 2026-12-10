@@ -6,6 +6,8 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+const val DEFAULT_ADMOB_APP_ID = "ca-app-pub-2737340319782301~5895687759"
+const val DEFAULT_REWARDED_AD_UNIT_ID = "ca-app-pub-2737340319782301/6812862804"
 const val DEFAULT_TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
 
 @Keep
@@ -19,10 +21,13 @@ data class UserProfile(
     val referralCode: String = "",
     val referredByCode: String? = null,
     val availableBalance: Long = 0L,
+    val reservedBalance: Long = 0L,
     val totalEarned: Long = 0L,
     val totalReferralEarnings: Long = 0L,
     val adsCompletedTotal: Long = 0L,
     val accountBlocked: Boolean = false,
+    val activeWithdrawalId: String? = null,
+    val lastRedeemCode: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -36,17 +41,32 @@ data class AppSettings(
     val rewardPerAd: Long = 20L,
     val adPlacement: String = "DAILY_ADS_HUB",
     val adFrequencyMinutes: Long = 1L,
-    val rewardedAdUnitId: String = DEFAULT_TEST_REWARDED_AD_UNIT_ID,
+    val admobAppId: String = DEFAULT_ADMOB_APP_ID,
+    val rewardedAdUnitId: String = DEFAULT_REWARDED_AD_UNIT_ID,
+    val admobTestMode: Boolean = true,
     val referralsEnabled: Boolean = true,
     val referralBonusCoins: Long = 100L,
     val referralConditionText: String = "Invited friend signs in and completes their first approved task",
     val maxReferralRewards: Long = 100L,
+    val redeemEnabled: Boolean = true,
+    val defaultRedeemExpiryDays: Long = 30L,
+    val maxRedeemRewardCoins: Long = 10_000L,
     val minWithdrawalCoins: Long = 100L,
+    val maxWithdrawalCoins: Long = 50_000L,
+    val withdrawalRulesText: String = "One active UPI request at a time. Funds are reserved on request, paid manually after admin verification, and refunded automatically if rejected.",
     val tasksEnabled: Boolean = true,
     val withdrawalsEnabled: Boolean = true,
     val maintenanceMode: Boolean = false,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun effectiveRewardedAdUnitId(): String {
+        return if (admobTestMode) {
+            DEFAULT_TEST_REWARDED_AD_UNIT_ID
+        } else {
+            rewardedAdUnitId.trim().ifBlank { DEFAULT_REWARDED_AD_UNIT_ID }
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -127,6 +147,37 @@ data class ReferralRecord(
 
 @Keep
 @IgnoreExtraProperties
+data class RedeemCode(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val rewardCoins: Long = 0L,
+    val maxUses: Long = 1L,
+    val usedCount: Long = 0L,
+    val expiresAt: Timestamp? = null,
+    val active: Boolean = true,
+    val note: String? = null,
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val remainingUses: Long
+        get() = (maxUses - usedCount).coerceAtLeast(0L)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class RedeemRedemption(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userEmail: String = "",
+    val rewardCoins: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class WithdrawalRequest(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -134,8 +185,12 @@ data class WithdrawalRequest(
     val userName: String = "",
     val upiId: String = "",
     val amountCoins: Long = 0L,
-    val status: String = "PENDING", // PENDING, APPROVED, REJECTED
+    val status: String = "PENDING", // PENDING, APPROVED, PROCESSING, PAID, REJECTED
+    val amountReserved: Boolean = false,
+    val reservedRefunded: Boolean = false,
+    val paymentReference: String? = null,
     val adminNote: String? = null,
+    val paidAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -145,7 +200,7 @@ data class WithdrawalRequest(
 data class WalletTransaction(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val type: String = "TASK_REWARD", // TASK_REWARD, AD_REWARD, REFERRAL_BONUS, WITHDRAWAL, ADMIN_ADJUSTMENT
+    val type: String = "TASK_REWARD", // TASK_REWARD, AD_REWARD, REFERRAL_BONUS, REDEEM_CODE, WITHDRAWAL, WITHDRAWAL_REFUND, ADMIN_ADJUSTMENT
     val direction: String = "CREDIT", // CREDIT, DEBIT
     val amountCoins: Long = 0L,
     val title: String = "",
@@ -176,7 +231,7 @@ data class UserNotification(
     @DocumentId val id: String = "",
     val title: String = "",
     val body: String = "",
-    val category: String = "ANNOUNCEMENT", // TASK, AD, REFERRAL, WITHDRAWAL, ANNOUNCEMENT
+    val category: String = "ANNOUNCEMENT", // TASK, AD, REFERRAL, REDEEM, WITHDRAWAL, ANNOUNCEMENT
     val read: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
 )

@@ -87,11 +87,13 @@ fun AdsScreen(
     val dailyLimit = settings.dailyAdLimit.toInt().coerceAtLeast(1)
     val remainingToday = (dailyLimit - completedToday).coerceAtLeast(0)
     val progress = (completedToday.toFloat() / dailyLimit.toFloat()).coerceIn(0f, 1f)
-    val isTestUnit = settings.rewardedAdUnitId.isBlank() ||
-        settings.rewardedAdUnitId == DEFAULT_TEST_REWARDED_AD_UNIT_ID
+    val effectiveUnitId = settings.effectiveRewardedAdUnitId()
+    val isTestUnit = settings.admobTestMode || effectiveUnitId == DEFAULT_TEST_REWARDED_AD_UNIT_ID
 
-    LaunchedEffect(settings.adsEnabled, settings.rewardedAdUnitId, completedToday) {
-        if (settings.adsEnabled && remainingToday > 0 && adLoadState is RewardedAdLoadState.Idle) {
+    LaunchedEffect(settings.adsEnabled, effectiveUnitId, completedToday) {
+        val loadedDifferentUnit = (adLoadState as? RewardedAdLoadState.Ready)?.adUnitId != null &&
+            (adLoadState as? RewardedAdLoadState.Ready)?.adUnitId != effectiveUnitId
+        if (settings.adsEnabled && remainingToday > 0 && (adLoadState is RewardedAdLoadState.Idle || loadedDifferentUnit)) {
             onPreloadAd()
         }
     }
@@ -279,7 +281,7 @@ fun AdsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Rewards are strictly triggered by Google AdMob's OnUserEarnedReward callback with Server-Side Verification (SSV) payload tagging. Each daily slot (${todayDateKey}) uses a deterministic ID to block duplicate claims. Placement: ${settings.adPlacement} • Cooldown: ${settings.adFrequencyMinutes} min.",
+                            text = "Rewards are strictly triggered by Google AdMob's OnUserEarnedReward callback with Server-Side Verification (SSV) payload tagging. Each daily slot (${todayDateKey}) uses a deterministic ID to block duplicate claims. Mode: ${if (isTestUnit) "Development Test Mode" else "Live AdMob"} • Placement: ${settings.adPlacement} • Cooldown: ${settings.adFrequencyMinutes} min.",
                             style = MaterialTheme.typography.bodySmall,
                             color = DarkGrey
                         )

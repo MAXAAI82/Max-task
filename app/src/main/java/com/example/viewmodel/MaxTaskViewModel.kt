@@ -11,6 +11,7 @@ import com.example.data.model.AdClaim
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
 import com.example.data.model.PromoBanner
+import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
@@ -33,6 +34,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface WalletSuccessEvent {
+    data class CodeRedeemed(val code: String, val rewardCoins: Long) : WalletSuccessEvent
+    data class WithdrawalSubmitted(val upiId: String, val amountCoins: Long) : WalletSuccessEvent
+}
+
 class MaxTaskViewModel(
     private val repository: MaxTaskRepository,
     val currentUserId: String,
@@ -42,8 +48,14 @@ class MaxTaskViewModel(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _errorToast = MutableStateFlow<String?>(null)
+    val errorToast: StateFlow<String?> = _errorToast.asStateFlow()
+
     private val _actionBusy = MutableStateFlow(false)
     val actionBusy: StateFlow<Boolean> = _actionBusy.asStateFlow()
+
+    private val _walletSuccessEvent = MutableStateFlow<WalletSuccessEvent?>(null)
+    val walletSuccessEvent: StateFlow<WalletSuccessEvent?> = _walletSuccessEvent.asStateFlow()
 
     val adLoadState: StateFlow<RewardedAdLoadState> = adManager.state
 
@@ -74,6 +86,9 @@ class MaxTaskViewModel(
     val transactionsState: StateFlow<UiState<List<WalletTransaction>>> =
         repository.observeUserTransactions(currentUserId).toSafeUiState("Failed to load transactions")
 
+    val redemptionsState: StateFlow<UiState<List<RedeemRedemption>>> =
+        repository.observeUserRedemptions(currentUserId).toSafeUiState("Failed to load redeem history")
+
     val bannersState: StateFlow<UiState<List<PromoBanner>>> =
         repository.observeActiveBanners(currentUserId).toSafeUiState("Failed to load banners")
 
@@ -87,7 +102,12 @@ class MaxTaskViewModel(
         viewModelScope.launch {
             val result = repository.ensureUserProfileExists()
             result.onFailure { err ->
-                _statusBanner.value = friendlyFirestoreMessage(err, "Could not initialize user profile.")
+                val message = friendlyFirestoreMessage(
+                    err,
+                    "Signed in, but could not sync your profile with Firestore."
+                )
+                _statusBanner.value = message
+                _errorToast.value = message
             }
         }
     }
@@ -96,6 +116,14 @@ class MaxTaskViewModel(
 
     fun clearStatusBanner() {
         _statusBanner.value = null
+    }
+
+    fun clearErrorToast() {
+        _errorToast.value = null
+    }
+
+    fun clearWalletSuccessEvent() {
+        _walletSuccessEvent.value = null
     }
 
     fun showMessage(message: String) {
@@ -111,7 +139,7 @@ class MaxTaskViewModel(
         val customData = "${today}_${todayCount + 1}"
         adManager.loadRewardedAd(
             context = context,
-            adUnitId = settings.rewardedAdUnitId,
+            adUnitId = settings.effectiveRewardedAdUnitId(),
             userId = currentUserId,
             customSessionData = customData
         )
@@ -204,6 +232,28 @@ class MaxTaskViewModel(
         }
     }
 
+    fun redeemCode(codeInput: String) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val settings = (settingsState.value as? UiState.Success)?.data ?: AppSettings()
+        if (profile == null) {
+            _statusBanner.value = "Profile still loading. Please retry."
+            return
+        }
+        viewModelScope.launch {
+            _actionBusy.value = true
+            val result = repository.redeemCode(codeInput, profile, settings)
+            _actionBusy.value = false
+            result.onSuccess { record ->
+                _walletSuccessEvent.value = WalletSuccessEvent.CodeRedeemed(
+                    code = record.code,
+                    rewardCoins = record.rewardCoins
+                )
+            }.onFailure { err ->
+                _statusBanner.value = friendlyFirestoreMessage(err, "Redeem code could not be verified.")
+            }
+        }
+    }
+
     fun requestWithdrawal(upiId: String, amountText: String) {
         val profile = (profileState.value as? UiState.Success)?.data
         val settings = (settingsState.value as? UiState.Success)?.data ?: AppSettings()
@@ -220,8 +270,11 @@ class MaxTaskViewModel(
             _actionBusy.value = true
             val result = repository.requestWithdrawal(upiId, amount, profile, settings)
             _actionBusy.value = false
-            result.onSuccess {
-                _statusBanner.value = "Withdrawal request for $amount coins to $upiId submitted!"
+            result.onSuccess { req ->
+                _walletSuccessEvent.value = WalletSuccessEvent.WithdrawalSubmitted(
+                    upiId = req.upiId,
+                    amountCoins = req.amountCoins
+                )
             }.onFailure { err ->
                 _statusBanner.value = friendlyFirestoreMessage(err, "Withdrawal request failed.")
             }

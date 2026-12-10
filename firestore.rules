@@ -17,6 +17,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRedeemCodeId(code) {
+      return code is string && code.size() >= 3 && code.size() <= 24 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -64,27 +68,38 @@ service cloud.firestore {
     function isValidAppSettings(data) {
       return data.keys().hasAll([
           'adsEnabled', 'dailyAdLimit', 'rewardPerAd', 'adPlacement', 'adFrequencyMinutes',
-          'rewardedAdUnitId', 'referralsEnabled', 'referralBonusCoins', 'referralConditionText',
-          'maxReferralRewards', 'minWithdrawalCoins', 'tasksEnabled', 'withdrawalsEnabled',
-          'maintenanceMode', 'updatedAt'
+          'admobAppId', 'rewardedAdUnitId', 'admobTestMode',
+          'referralsEnabled', 'referralBonusCoins', 'referralConditionText',
+          'maxReferralRewards', 'redeemEnabled', 'defaultRedeemExpiryDays', 'maxRedeemRewardCoins',
+          'minWithdrawalCoins', 'maxWithdrawalCoins', 'withdrawalRulesText',
+          'tasksEnabled', 'withdrawalsEnabled', 'maintenanceMode', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'adsEnabled', 'dailyAdLimit', 'rewardPerAd', 'adPlacement', 'adFrequencyMinutes',
-          'rewardedAdUnitId', 'referralsEnabled', 'referralBonusCoins', 'referralConditionText',
-          'maxReferralRewards', 'minWithdrawalCoins', 'tasksEnabled', 'withdrawalsEnabled',
-          'maintenanceMode', 'updatedAt'
+          'admobAppId', 'rewardedAdUnitId', 'admobTestMode',
+          'referralsEnabled', 'referralBonusCoins', 'referralConditionText',
+          'maxReferralRewards', 'redeemEnabled', 'defaultRedeemExpiryDays', 'maxRedeemRewardCoins',
+          'minWithdrawalCoins', 'maxWithdrawalCoins', 'withdrawalRulesText',
+          'tasksEnabled', 'withdrawalsEnabled', 'maintenanceMode', 'updatedAt'
         ]) &&
         data.adsEnabled is bool &&
         data.dailyAdLimit is int && data.dailyAdLimit >= 0 && data.dailyAdLimit <= 100 &&
         data.rewardPerAd is int && data.rewardPerAd >= 0 && data.rewardPerAd <= 10000 &&
         data.adPlacement is string && data.adPlacement.size() >= 1 && data.adPlacement.size() <= 60 &&
         data.adFrequencyMinutes is int && data.adFrequencyMinutes >= 0 && data.adFrequencyMinutes <= 1440 &&
-        data.rewardedAdUnitId is string && data.rewardedAdUnitId.size() >= 5 && data.rewardedAdUnitId.size() <= 120 &&
+        data.admobAppId is string && data.admobAppId.size() >= 10 && data.admobAppId.size() <= 120 && data.admobAppId.matches('^ca-app-pub-[0-9]+~[0-9]+$') &&
+        data.rewardedAdUnitId is string && data.rewardedAdUnitId.size() >= 10 && data.rewardedAdUnitId.size() <= 120 && data.rewardedAdUnitId.matches('^ca-app-pub-[0-9]+/[0-9]+$') &&
+        data.admobTestMode is bool &&
         data.referralsEnabled is bool &&
         data.referralBonusCoins is int && data.referralBonusCoins >= 0 && data.referralBonusCoins <= 100000 &&
         data.referralConditionText is string && data.referralConditionText.size() >= 1 && data.referralConditionText.size() <= 240 &&
         data.maxReferralRewards is int && data.maxReferralRewards >= 0 && data.maxReferralRewards <= 10000 &&
+        data.redeemEnabled is bool &&
+        data.defaultRedeemExpiryDays is int && data.defaultRedeemExpiryDays >= 1 && data.defaultRedeemExpiryDays <= 365 &&
+        data.maxRedeemRewardCoins is int && data.maxRedeemRewardCoins >= 1 && data.maxRedeemRewardCoins <= 100000 &&
         data.minWithdrawalCoins is int && data.minWithdrawalCoins >= 1 && data.minWithdrawalCoins <= 1000000 &&
+        data.maxWithdrawalCoins is int && data.maxWithdrawalCoins >= data.minWithdrawalCoins && data.maxWithdrawalCoins <= 10000000 &&
+        data.withdrawalRulesText is string && data.withdrawalRulesText.size() >= 1 && data.withdrawalRulesText.size() <= 400 &&
         data.tasksEnabled is bool &&
         data.withdrawalsEnabled is bool &&
         data.maintenanceMode is bool &&
@@ -99,8 +114,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'userId', 'displayName', 'email', 'photoUrl', 'referralCode', 'referredByCode',
-          'availableBalance', 'totalEarned', 'totalReferralEarnings',
-          'adsCompletedTotal', 'accountBlocked', 'createdAt', 'updatedAt'
+          'availableBalance', 'reservedBalance', 'totalEarned', 'totalReferralEarnings',
+          'adsCompletedTotal', 'accountBlocked', 'activeWithdrawalId', 'lastRedeemCode',
+          'createdAt', 'updatedAt'
         ]) &&
         data.userId is string && data.userId == userId && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -109,10 +125,13 @@ service cloud.firestore {
         data.referralCode is string && data.referralCode.size() >= 6 && data.referralCode.size() <= 16 && data.referralCode.matches('^[A-Z0-9]+$') &&
         (!('referredByCode' in data) || data.referredByCode == null || (data.referredByCode is string && data.referredByCode.size() >= 6 && data.referredByCode.size() <= 16)) &&
         data.availableBalance is int && data.availableBalance >= 0 && data.availableBalance <= 1000000000 &&
+        (!('reservedBalance' in data) || (data.reservedBalance is int && data.reservedBalance >= 0 && data.reservedBalance <= 1000000000)) &&
         data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 1000000000 &&
         data.totalReferralEarnings is int && data.totalReferralEarnings >= 0 && data.totalReferralEarnings <= 1000000000 &&
         data.adsCompletedTotal is int && data.adsCompletedTotal >= 0 && data.adsCompletedTotal <= 10000000 &&
         data.accountBlocked is bool &&
+        (!('activeWithdrawalId' in data) || data.activeWithdrawalId == null || isValidId(data.activeWithdrawalId)) &&
+        (!('lastRedeemCode' in data) || data.lastRedeemCode == null || isValidRedeemCodeId(data.lastRedeemCode)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -123,6 +142,38 @@ service cloud.firestore {
         data.code is string && data.code == code && data.code.size() >= 6 && data.code.size() <= 16 && data.code.matches('^[A-Z0-9]+$') &&
         data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
         data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRedeemCode(data, code) {
+      return data.keys().hasAll([
+          'code', 'rewardCoins', 'maxUses', 'usedCount', 'expiresAt',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'rewardCoins', 'maxUses', 'usedCount', 'expiresAt',
+          'active', 'note', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code == code && isValidRedeemCodeId(data.code) &&
+        data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 100000 &&
+        data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 1000000 &&
+        data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+        data.expiresAt is timestamp &&
+        data.active is bool &&
+        (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 120)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRedeemRedemption(data) {
+      return data.keys().hasAll(['code', 'userId', 'userName', 'userEmail', 'rewardCoins', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'userId', 'userName', 'userEmail', 'rewardCoins', 'createdAt']) &&
+        isValidRedeemCodeId(data.code) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+        data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 100000 &&
         isValidTimestamp(data.createdAt);
     }
 
@@ -218,24 +269,36 @@ service cloud.firestore {
           'userId', 'userEmail', 'userName', 'upiId', 'amountCoins', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'userId', 'userEmail', 'userName', 'upiId', 'amountCoins', 'status', 'adminNote', 'createdAt', 'updatedAt'
+          'userId', 'userEmail', 'userName', 'upiId', 'amountCoins', 'status',
+          'amountReserved', 'reservedRefunded', 'paymentReference', 'adminNote', 'paidAt',
+          'createdAt', 'updatedAt'
         ]) &&
         data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
         data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
         data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100 && data.upiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$') &&
         data.amountCoins is int && data.amountCoins >= 1 && data.amountCoins <= 10000000 &&
-        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        data.status in ['PENDING', 'APPROVED', 'PROCESSING', 'PAID', 'REJECTED'] &&
+        (!('amountReserved' in data) || data.amountReserved is bool) &&
+        (!('reservedRefunded' in data) || data.reservedRefunded is bool) &&
+        (!('paymentReference' in data) || data.paymentReference == null || (data.paymentReference is string && data.paymentReference.size() <= 120)) &&
         (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('paidAt' in data) || data.paidAt == null || isValidTimestamp(data.paidAt)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWithdrawalTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'PENDING' && nextStatus in ['APPROVED', 'REJECTED']) ||
+        (prevStatus == 'APPROVED' && nextStatus in ['PROCESSING', 'PAID', 'REJECTED']) ||
+        (prevStatus == 'PROCESSING' && nextStatus in ['PAID', 'REJECTED']);
     }
 
     function isValidTransaction(data) {
       return data.keys().hasAll(['userId', 'type', 'direction', 'amountCoins', 'title', 'referenceId', 'createdAt']) &&
         data.keys().hasOnly(['userId', 'type', 'direction', 'amountCoins', 'title', 'referenceId', 'createdAt']) &&
         data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-        data.type in ['TASK_REWARD', 'AD_REWARD', 'REFERRAL_BONUS', 'WITHDRAWAL', 'ADMIN_ADJUSTMENT'] &&
+        data.type in ['TASK_REWARD', 'AD_REWARD', 'REFERRAL_BONUS', 'REDEEM_CODE', 'WITHDRAWAL', 'WITHDRAWAL_REFUND', 'ADMIN_ADJUSTMENT'] &&
         data.direction in ['CREDIT', 'DEBIT'] &&
         data.amountCoins is int && data.amountCoins >= 1 && data.amountCoins <= 10000000 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
@@ -270,7 +333,7 @@ service cloud.firestore {
         data.keys().hasOnly(['title', 'body', 'category', 'read', 'createdAt']) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
-        data.category in ['TASK', 'AD', 'REFERRAL', 'WITHDRAWAL', 'ANNOUNCEMENT'] &&
+        data.category in ['TASK', 'AD', 'REFERRAL', 'REDEEM', 'WITHDRAWAL', 'ANNOUNCEMENT'] &&
         data.read is bool &&
         isValidTimestamp(data.createdAt);
     }
@@ -283,6 +346,64 @@ service cloud.firestore {
         data.category in ['ANNOUNCEMENT', 'NEW_TASK', 'PROMO'] &&
         data.active is bool &&
         isValidTimestamp(data.createdAt);
+    }
+
+    // --- ATOMIC WALLET HELPERS ---
+    function isValidRedeemBalanceDelta(userId, code, prev, data) {
+      let codePath = /databases/$(database)/documents/redeem_codes/$(code);
+      let codeDoc = get(codePath).data;
+      let redemptionPath = /databases/$(database)/documents/redeem_redemptions/$(code + '_' + userId);
+      let txPath = /databases/$(database)/documents/transactions/$('redeem_' + code + '_' + userId);
+      return !exists(redemptionPath) &&
+        existsAfter(redemptionPath) &&
+        exists(codePath) &&
+        codeDoc.active == true &&
+        codeDoc.expiresAt > request.time &&
+        codeDoc.usedCount < codeDoc.maxUses &&
+        getAfter(codePath).data.usedCount == codeDoc.usedCount + 1 &&
+        data.availableBalance == prev.availableBalance + codeDoc.rewardCoins &&
+        data.totalEarned == prev.totalEarned + codeDoc.rewardCoins &&
+        existsAfter(txPath);
+    }
+
+    function isAtomicUserRedeemCredit(userId) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      return request.auth.uid == userId &&
+        prev.accountBlocked == false &&
+        data.diff(prev).affectedKeys().hasOnly(['availableBalance', 'totalEarned', 'lastRedeemCode', 'updatedAt']) &&
+        'lastRedeemCode' in data &&
+        data.lastRedeemCode is string &&
+        isValidRedeemCodeId(data.lastRedeemCode) &&
+        isValidRedeemBalanceDelta(userId, data.lastRedeemCode, prev, data);
+    }
+
+    function isValidWithdrawalBalanceDelta(userId, wid, prev, data) {
+      let wdPath = /databases/$(database)/documents/withdrawals/$(wid);
+      let wdAfter = getAfter(wdPath).data;
+      let prevReserved = ('reservedBalance' in prev && prev.reservedBalance is int) ? prev.reservedBalance : 0;
+      let txPath = /databases/$(database)/documents/transactions/$('wd_req_' + wid);
+      return !exists(wdPath) &&
+        existsAfter(wdPath) &&
+        wdAfter.userId == userId &&
+        wdAfter.status == 'PENDING' &&
+        data.availableBalance == prev.availableBalance - wdAfter.amountCoins &&
+        data.availableBalance >= 0 &&
+        data.reservedBalance == prevReserved + wdAfter.amountCoins &&
+        existsAfter(txPath);
+    }
+
+    function isAtomicUserWithdrawalReserve(userId) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      return request.auth.uid == userId &&
+        prev.accountBlocked == false &&
+        (!('activeWithdrawalId' in prev) || prev.activeWithdrawalId == null) &&
+        data.diff(prev).affectedKeys().hasOnly(['availableBalance', 'reservedBalance', 'activeWithdrawalId', 'updatedAt']) &&
+        'activeWithdrawalId' in data &&
+        data.activeWithdrawalId is string &&
+        isValidId(data.activeWithdrawalId) &&
+        isValidWithdrawalBalanceDelta(userId, data.activeWithdrawalId, prev, data);
     }
 
     // --- COLLECTION RULES ---
@@ -318,10 +439,13 @@ service cloud.firestore {
         request.auth.uid == userId &&
         isValidUserDoc(incoming(), userId) &&
         incoming().availableBalance == 0 &&
+        (!('reservedBalance' in incoming()) || incoming().reservedBalance == 0) &&
         incoming().totalEarned == 0 &&
         incoming().totalReferralEarnings == 0 &&
         incoming().adsCompletedTotal == 0 &&
-        incoming().accountBlocked == false;
+        incoming().accountBlocked == false &&
+        (!('activeWithdrawalId' in incoming()) || incoming().activeWithdrawalId == null) &&
+        (!('lastRedeemCode' in incoming()) || incoming().lastRedeemCode == null);
 
       allow update: if isSignedIn() &&
         isValidId(userId) &&
@@ -335,7 +459,9 @@ service cloud.firestore {
             request.auth.uid == userId &&
             existing().accountBlocked == false &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
-          )
+          ) ||
+          isAtomicUserRedeemCredit(userId) ||
+          isAtomicUserWithdrawalReserve(userId)
         );
 
       allow delete: if false;
@@ -365,6 +491,64 @@ service cloud.firestore {
         incoming().ownerUid == request.auth.uid;
       allow update: if isAdmin() && isValidId(code) && isValidReferralCodeLookup(incoming(), code);
       allow delete: if isAdmin() && isValidId(code);
+    }
+
+    match /redeem_codes/{code} {
+      // Users can look up a single exact code they enter; only admins can list all codes
+      allow get: if isSignedIn() && isValidRedeemCodeId(code);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidRedeemCodeId(code) &&
+        isValidRedeemCode(incoming(), code) &&
+        incoming().usedCount == 0;
+
+      allow update: if isSignedIn() &&
+        isValidRedeemCodeId(code) &&
+        isValidRedeemCode(incoming(), code) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdBy == existing().createdBy &&
+        (
+          isAdmin() ||
+          (
+            existing().active == true &&
+            existing().expiresAt > request.time &&
+            existing().usedCount < existing().maxUses &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']) &&
+            incoming().usedCount == existing().usedCount + 1 &&
+            !exists(/databases/$(database)/documents/redeem_redemptions/$(code + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/redeem_redemptions/$(code + '_' + request.auth.uid))
+          )
+        );
+
+      allow delete: if isAdmin() && isValidRedeemCodeId(code);
+    }
+
+    match /redeem_redemptions/{redemptionId} {
+      allow get: if isSignedIn() && isValidId(redemptionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(redemptionId) &&
+        isValidRedeemRedemption(incoming()) &&
+        redemptionId == incoming().code + '_' + request.auth.uid &&
+        incoming().userId == request.auth.uid &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountBlocked == false &&
+        (
+          !exists(/databases/$(database)/documents/app_settings/global) ||
+          !('redeemEnabled' in get(/databases/$(database)/documents/app_settings/global).data) ||
+          get(/databases/$(database)/documents/app_settings/global).data.redeemEnabled == true
+        ) &&
+        exists(/databases/$(database)/documents/redeem_codes/$(incoming().code)) &&
+        get(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.active == true &&
+        get(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.expiresAt > request.time &&
+        get(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.usedCount < get(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.maxUses &&
+        incoming().rewardCoins == get(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.rewardCoins &&
+        getAfter(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.usedCount == get(/databases/$(database)/documents/redeem_codes/$(incoming().code)).data.usedCount + 1;
+
+      allow update, delete: if false;
     }
 
     match /tasks/{taskId} {
@@ -479,14 +663,22 @@ service cloud.firestore {
         isValidWithdrawal(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'PENDING' &&
+        incoming().amountReserved == true &&
+        incoming().reservedRefunded == false &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountBlocked == false &&
+        (!('activeWithdrawalId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeWithdrawalId == null) &&
         incoming().amountCoins <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance - incoming().amountCoins &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeWithdrawalId == withdrawalId &&
         (
           !exists(/databases/$(database)/documents/app_settings/global) ||
           (
             get(/databases/$(database)/documents/app_settings/global).data.withdrawalsEnabled == true &&
-            incoming().amountCoins >= get(/databases/$(database)/documents/app_settings/global).data.minWithdrawalCoins
+            incoming().amountCoins >= get(/databases/$(database)/documents/app_settings/global).data.minWithdrawalCoins &&
+            (!('maxWithdrawalCoins' in get(/databases/$(database)/documents/app_settings/global).data) ||
+              incoming().amountCoins <= get(/databases/$(database)/documents/app_settings/global).data.maxWithdrawalCoins)
           )
         );
 
@@ -497,8 +689,8 @@ service cloud.firestore {
         incoming().upiId == existing().upiId &&
         incoming().amountCoins == existing().amountCoins &&
         incoming().createdAt == existing().createdAt &&
-        existing().status == 'PENDING' &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+        isValidWithdrawalTransition(existing().status, incoming().status) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'paymentReference', 'reservedRefunded', 'paidAt', 'updatedAt']);
 
       allow delete: if false;
     }
@@ -506,7 +698,33 @@ service cloud.firestore {
     match /transactions/{txId} {
       allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isAdmin() && isValidId(txId) && isValidTransaction(incoming());
+
+      allow create: if isValidId(txId) &&
+        isValidTransaction(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            isSignedIn() &&
+            incoming().userId == request.auth.uid &&
+            incoming().type == 'REDEEM_CODE' &&
+            incoming().direction == 'CREDIT' &&
+            txId == 'redeem_' + incoming().referenceId &&
+            !exists(/databases/$(database)/documents/redeem_redemptions/$(incoming().referenceId)) &&
+            existsAfter(/databases/$(database)/documents/redeem_redemptions/$(incoming().referenceId)) &&
+            incoming().amountCoins == getAfter(/databases/$(database)/documents/redeem_redemptions/$(incoming().referenceId)).data.rewardCoins
+          ) ||
+          (
+            isSignedIn() &&
+            incoming().userId == request.auth.uid &&
+            incoming().type == 'WITHDRAWAL' &&
+            incoming().direction == 'DEBIT' &&
+            txId == 'wd_req_' + incoming().referenceId &&
+            !exists(/databases/$(database)/documents/withdrawals/$(incoming().referenceId)) &&
+            existsAfter(/databases/$(database)/documents/withdrawals/$(incoming().referenceId)) &&
+            incoming().amountCoins == getAfter(/databases/$(database)/documents/withdrawals/$(incoming().referenceId)).data.amountCoins
+          )
+        );
+
       allow update, delete: if false;
     }
 

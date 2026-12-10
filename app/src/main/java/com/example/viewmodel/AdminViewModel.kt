@@ -8,6 +8,8 @@ import com.example.data.model.AdminSecurityConfig
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
 import com.example.data.model.PromoBanner
+import com.example.data.model.RedeemCode
+import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
@@ -20,6 +22,7 @@ import com.example.data.repository.AdminRepository
 import com.example.data.repository.friendlyFirestoreMessage
 import com.example.data.security.AdminCrypto
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -84,12 +87,22 @@ class AdminViewModel(
     val allAnnouncements: StateFlow<UiState<List<Announcement>>> =
         adminRepository.observeAllAnnouncements(adminUid).toSafeAdminState("Failed to load announcements")
 
+    val allRedeemCodes: StateFlow<UiState<List<RedeemCode>>> =
+        adminRepository.observeAllRedeemCodes(adminUid).toSafeAdminState("Failed to load redeem codes")
+
+    val allRedeemRedemptions: StateFlow<UiState<List<RedeemRedemption>>> =
+        adminRepository.observeAllRedeemRedemptions(adminUid).toSafeAdminState("Failed to load redeem history")
+
     init {
         verifyAdminGate()
     }
 
     fun clearFeedback() {
         _feedback.value = null
+    }
+
+    fun showFeedback(message: String) {
+        _feedback.value = message
     }
 
     fun verifyAdminGate() {
@@ -253,10 +266,54 @@ class AdminViewModel(
         }
     }
 
-    fun reviewWithdrawal(request: WithdrawalRequest, approve: Boolean, note: String = "") {
-        runAdminAction(if (approve) "Withdrawal approved & debited." else "Withdrawal rejected.") {
-            adminRepository.reviewWithdrawal(request, approve, note)
+    fun createRedeemCode(
+        code: String,
+        rewardCoins: Long,
+        maxUses: Long,
+        expiresAt: Date,
+        note: String?,
+        active: Boolean
+    ) {
+        runAdminAction("Redeem code ${code.trim().uppercase()} created!") {
+            adminRepository.createRedeemCode(code, rewardCoins, maxUses, expiresAt, note, active)
         }
+    }
+
+    fun toggleRedeemCodeActive(item: RedeemCode) {
+        runAdminAction(if (item.active) "Code ${item.code} disabled." else "Code ${item.code} enabled.") {
+            adminRepository.toggleRedeemCodeActive(item.code, !item.active)
+        }
+    }
+
+    fun deleteRedeemCode(code: String) {
+        runAdminAction("Redeem code $code deleted.") {
+            adminRepository.deleteRedeemCode(code)
+        }
+    }
+
+    fun updateWithdrawalStatus(
+        request: WithdrawalRequest,
+        nextStatus: String,
+        note: String = "",
+        paymentReference: String? = null
+    ) {
+        val msg = when (nextStatus) {
+            "APPROVED" -> "Withdrawal approved — queued for manual UPI transfer."
+            "PROCESSING" -> "Withdrawal marked as Processing."
+            "PAID" -> "UPI payout confirmed as Paid!"
+            else -> "Withdrawal rejected and reserved coins refunded."
+        }
+        runAdminAction(msg) {
+            adminRepository.updateWithdrawalStatus(request, nextStatus, note, paymentReference)
+        }
+    }
+
+    fun reviewWithdrawal(request: WithdrawalRequest, approve: Boolean, note: String = "") {
+        updateWithdrawalStatus(
+            request = request,
+            nextStatus = if (approve) "APPROVED" else "REJECTED",
+            note = note
+        )
     }
 
     fun saveBanner(

@@ -7,6 +7,7 @@ import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
 import com.example.data.model.DEFAULT_TEST_REWARDED_AD_UNIT_ID
 import com.example.data.model.PromoBanner
+import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
@@ -76,9 +77,30 @@ class MaxTaskRepository(
                     UserProfile::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ) ?: UserProfile(userId = uid)
+                val latestName = user.displayName?.trim()?.take(60)?.takeIf { it.isNotBlank() }
+                val latestPhoto = user.photoUrl?.toString()?.take(500)
+                if (!existing.accountBlocked) {
+                    val updates = mutableMapOf<String, Any>()
+                    if (latestName != null && latestName != existing.displayName) {
+                        updates["displayName"] = latestName
+                    }
+                    if (latestPhoto != null && latestPhoto != existing.photoUrl) {
+                        updates["photoUrl"] = latestPhoto
+                    }
+                    if (updates.isNotEmpty()) {
+                        updates["updatedAt"] = FieldValue.serverTimestamp()
+                        try {
+                            userRef.update(updates).await()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            handleFirestoreError(e, OperationType.UPDATE, path)
+                        }
+                    }
+                }
                 // Ensure referral code lookup exists
                 if (existing.referralCode.isNotBlank()) {
-                    ensureReferralLookup(existing.referralCode, uid, existing.displayName)
+                    ensureReferralLookup(existing.referralCode, uid, latestName ?: existing.displayName)
                 }
                 return Result.success(existing)
             }
@@ -97,6 +119,7 @@ class MaxTaskRepository(
                 "photoUrl" to photoUrl,
                 "referralCode" to referralCode,
                 "availableBalance" to 0L,
+                "reservedBalance" to 0L,
                 "totalEarned" to 0L,
                 "totalReferralEarnings" to 0L,
                 "adsCompletedTotal" to 0L,
@@ -108,10 +131,7 @@ class MaxTaskRepository(
             userRef.set(payload).await()
             ensureReferralLookup(referralCode, uid, displayName)
 
-            val created = userRef.get().await().toObject(
-                UserProfile::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ) ?: UserProfile(
+            val created = UserProfile(
                 id = uid,
                 userId = uid,
                 displayName = displayName,
@@ -312,6 +332,25 @@ class MaxTaskRepository(
                 .map { snap ->
                     snap.toObjects(
                         WalletTransaction::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserRedemptions(userId: String): Flow<List<RedeemRedemption>> = flow {
+        val path = "redeem_redemptions"
+        emitAll(
+            db.collection("redeem_redemptions")
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        RedeemRedemption::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
                 }
@@ -568,17 +607,159 @@ class MaxTaskRepository(
         }
     }
 
+    /**
+     * Atomically verifies and redeems a code against Cloud Firestore:
+     * 1. Verifies active status, server-checked expiry, remaining uses, and one-use-per-user lock.
+     * 2. Increments redeem_codes/{code}.usedCount by 1.
+     * 3. Writes deterministic /redeem_redemptions/{code}_{uid}.
+     * 4. Credits exact configured rewardCoins to /users/{uid} (verified server-side by firestore.rules).
+     * 5. Appends immutable /transactions/redeem_{code}_{uid} ledger record.
+     */
+    suspend fun redeemCode(
+        codeInput: String,
+        profile: UserProfile,
+        settings: AppSettings
+    ): Result<RedeemRedemption> {
+        var path = "redeem_codes"
+        return try {
+            val uid = requireUserId()
+            require(!profile.accountBlocked) { "Your account is restricted from redeeming codes." }
+            require(settings.redeemEnabled) { "Redeem code system is temporarily paused by admin." }
+
+            val code = codeInput.trim().uppercase(Locale.US)
+            require(code.length in 3..24 && code.matches(Regex("^[A-Z0-9_\\-]+$"))) {
+                "Enter a valid redeem code (3–24 letters or numbers)."
+            }
+            path = "redeem_codes/$code"
+
+            val redemptionId = "${code}_$uid"
+            val userRef = db.collection("users").document(uid)
+            val codeRef = db.collection("redeem_codes").document(code)
+            val redemptionRef = db.collection("redeem_redemptions").document(redemptionId)
+            val txRef = db.collection("transactions").document("redeem_$redemptionId")
+
+            val resultRecord = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                check(userSnap.exists()) { "User profile not found." }
+                check(userSnap.getBoolean("accountBlocked") != true) {
+                    "Your account is restricted from redeeming codes."
+                }
+
+                val codeSnap = tx.get(codeRef)
+                if (!codeSnap.exists()) {
+                    throw IllegalArgumentException("Invalid redeem code. Please check the code and try again.")
+                }
+
+                val active = codeSnap.getBoolean("active") == true
+                if (!active) {
+                    throw IllegalStateException("This redeem code is currently disabled.")
+                }
+
+                val expiresAt = codeSnap.getTimestamp("expiresAt")
+                    ?: throw IllegalStateException("Redeem code expiry is invalid.")
+                if (expiresAt.toDate().before(Date())) {
+                    throw IllegalStateException("This redeem code has expired.")
+                }
+
+                val maxUses = codeSnap.getLong("maxUses") ?: 0L
+                val usedCount = codeSnap.getLong("usedCount") ?: 0L
+                if (usedCount >= maxUses) {
+                    throw IllegalStateException("This redeem code has reached its maximum usage limit.")
+                }
+
+                val existingRedemption = tx.get(redemptionRef)
+                if (existingRedemption.exists()) {
+                    throw IllegalStateException("You have already redeemed $code.")
+                }
+
+                val rewardCoins = codeSnap.getLong("rewardCoins") ?: 0L
+                check(rewardCoins >= 1L) { "Redeem code reward is misconfigured." }
+                if (settings.maxRedeemRewardCoins > 0L && rewardCoins > settings.maxRedeemRewardCoins) {
+                    throw IllegalStateException("This code exceeds the configured reward cap.")
+                }
+
+                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
+                val currentTotal = userSnap.getLong("totalEarned") ?: 0L
+                val userName = (userSnap.getString("displayName") ?: profile.displayName).ifBlank { "Member" }.take(60)
+                val userEmail = (userSnap.getString("email") ?: profile.email).ifBlank { "$uid@maxtask.app" }.take(120)
+
+                tx.update(
+                    codeRef,
+                    mapOf(
+                        "usedCount" to (usedCount + 1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                tx.set(
+                    redemptionRef,
+                    mapOf(
+                        "code" to code,
+                        "userId" to uid,
+                        "userName" to userName,
+                        "userEmail" to userEmail,
+                        "rewardCoins" to rewardCoins,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "availableBalance" to (currentBalance + rewardCoins),
+                        "totalEarned" to (currentTotal + rewardCoins),
+                        "lastRedeemCode" to code,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "type" to "REDEEM_CODE",
+                        "direction" to "CREDIT",
+                        "amountCoins" to rewardCoins,
+                        "title" to "Redeem Code: $code".take(120),
+                        "referenceId" to redemptionId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                RedeemRedemption(
+                    id = redemptionId,
+                    code = code,
+                    userId = uid,
+                    userName = userName,
+                    userEmail = userEmail,
+                    rewardCoins = rewardCoins
+                )
+            }.await()
+
+            Result.success(resultRecord)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically creates a UPI withdrawal request while reserving funds from availableBalance,
+     * blocking duplicate concurrent requests via activeWithdrawalId, and recording an immutable debit ledger entry.
+     */
     suspend fun requestWithdrawal(
         upiIdInput: String,
         amountCoins: Long,
         profile: UserProfile,
         settings: AppSettings
-    ): Result<Unit> {
+    ): Result<WithdrawalRequest> {
         var path = "withdrawals"
         return try {
             val uid = requireUserId()
             require(!profile.accountBlocked) { "Your account is restricted from withdrawals." }
-            require(settings.withdrawalsEnabled) { "Withdrawals are temporarily paused by admin." }
+            require(settings.withdrawalsEnabled) { "UPI withdrawals are temporarily paused by admin." }
             val upiId = upiIdInput.trim()
             require(upiId.length in 5..100 && upiId.matches(Regex("^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$"))) {
                 "Enter a valid UPI ID (e.g. name@okaxis)."
@@ -586,24 +767,93 @@ class MaxTaskRepository(
             require(amountCoins >= settings.minWithdrawalCoins) {
                 "Minimum withdrawal is ${settings.minWithdrawalCoins} coins."
             }
-            require(amountCoins <= profile.availableBalance) {
-                "Insufficient available balance (${profile.availableBalance} coins)."
+            require(amountCoins <= settings.maxWithdrawalCoins) {
+                "Maximum withdrawal is ${settings.maxWithdrawalCoins} coins per request."
             }
 
-            val docRef = db.collection("withdrawals").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "userEmail" to profile.email.ifBlank { "$uid@maxtask.app" },
-                "userName" to profile.displayName.ifBlank { "Member" },
-                "upiId" to upiId,
-                "amountCoins" to amountCoins,
-                "status" to "PENDING",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
-            Result.success(Unit)
+            val userRef = db.collection("users").document(uid)
+            val wdRef = db.collection("withdrawals").document()
+            val wid = wdRef.id
+            path = wdRef.path
+            val txRef = db.collection("transactions").document("wd_req_$wid")
+
+            val createdRequest = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                check(userSnap.exists()) { "User profile not found." }
+                check(userSnap.getBoolean("accountBlocked") != true) {
+                    "Your account is restricted from withdrawals."
+                }
+                val activeWd = userSnap.getString("activeWithdrawalId")
+                if (!activeWd.isNullOrBlank()) {
+                    throw IllegalStateException(
+                        "You already have an active UPI withdrawal request in progress. Please wait until it is Paid or Rejected."
+                    )
+                }
+
+                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
+                val currentReserved = userSnap.getLong("reservedBalance") ?: 0L
+                if (amountCoins > currentBalance) {
+                    throw IllegalArgumentException(
+                        "Insufficient available balance ($currentBalance coins)."
+                    )
+                }
+
+                val userName = (userSnap.getString("displayName") ?: profile.displayName).ifBlank { "Member" }.take(60)
+                val userEmail = (userSnap.getString("email") ?: profile.email).ifBlank { "$uid@maxtask.app" }.take(120)
+
+                tx.set(
+                    wdRef,
+                    mapOf(
+                        "userId" to uid,
+                        "userEmail" to userEmail,
+                        "userName" to userName,
+                        "upiId" to upiId,
+                        "amountCoins" to amountCoins,
+                        "status" to "PENDING",
+                        "amountReserved" to true,
+                        "reservedRefunded" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "availableBalance" to (currentBalance - amountCoins),
+                        "reservedBalance" to (currentReserved + amountCoins),
+                        "activeWithdrawalId" to wid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "type" to "WITHDRAWAL",
+                        "direction" to "DEBIT",
+                        "amountCoins" to amountCoins,
+                        "title" to "UPI Withdrawal Reserved ($upiId)".take(120),
+                        "referenceId" to wid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                WithdrawalRequest(
+                    id = wid,
+                    userId = uid,
+                    userEmail = userEmail,
+                    userName = userName,
+                    upiId = upiId,
+                    amountCoins = amountCoins,
+                    status = "PENDING",
+                    amountReserved = true,
+                    reservedRefunded = false
+                )
+            }.await()
+
+            Result.success(createdRequest)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
