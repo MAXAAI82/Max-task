@@ -116,7 +116,7 @@ service cloud.firestore {
           'userId', 'displayName', 'email', 'photoUrl', 'referralCode', 'referredByCode',
           'availableBalance', 'reservedBalance', 'totalEarned', 'totalReferralEarnings',
           'adsCompletedTotal', 'accountBlocked', 'activeWithdrawalId', 'lastRedeemCode',
-          'createdAt', 'updatedAt'
+          'lastAdClaimId', 'createdAt', 'updatedAt'
         ]) &&
         data.userId is string && data.userId == userId && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -132,6 +132,7 @@ service cloud.firestore {
         data.accountBlocked is bool &&
         (!('activeWithdrawalId' in data) || data.activeWithdrawalId == null || isValidId(data.activeWithdrawalId)) &&
         (!('lastRedeemCode' in data) || data.lastRedeemCode == null || isValidRedeemCodeId(data.lastRedeemCode)) &&
+        (!('lastAdClaimId' in data) || data.lastAdClaimId == null || isValidId(data.lastAdClaimId)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -240,7 +241,7 @@ service cloud.firestore {
         data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 10000 &&
         data.adUnitId is string && data.adUnitId.size() >= 5 && data.adUnitId.size() <= 120 &&
         data.verificationSource in ['ADMOB_REWARDED_SDK', 'ADMOB_SSV_VERIFIED'] &&
-        data.status in ['PENDING_VERIFICATION', 'CREDITED', 'REJECTED'] &&
+        data.status in ['PENDING_VERIFICATION', 'VERIFIED', 'CREDITED', 'REJECTED'] &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -369,12 +370,9 @@ service cloud.firestore {
     function isAtomicUserRedeemCredit(userId) {
       let data = request.resource.data;
       let prev = resource.data;
-      return request.auth.uid == userId &&
-        prev.accountBlocked == false &&
-        data.diff(prev).affectedKeys().hasOnly(['availableBalance', 'totalEarned', 'lastRedeemCode', 'updatedAt']) &&
+      return data.diff(prev).affectedKeys().hasOnly(['availableBalance', 'totalEarned', 'lastRedeemCode', 'updatedAt']) &&
         'lastRedeemCode' in data &&
         data.lastRedeemCode is string &&
-        isValidRedeemCodeId(data.lastRedeemCode) &&
         isValidRedeemBalanceDelta(userId, data.lastRedeemCode, prev, data);
     }
 
@@ -396,14 +394,35 @@ service cloud.firestore {
     function isAtomicUserWithdrawalReserve(userId) {
       let data = request.resource.data;
       let prev = resource.data;
-      return request.auth.uid == userId &&
-        prev.accountBlocked == false &&
-        (!('activeWithdrawalId' in prev) || prev.activeWithdrawalId == null) &&
+      return (!('activeWithdrawalId' in prev) || prev.activeWithdrawalId == null) &&
         data.diff(prev).affectedKeys().hasOnly(['availableBalance', 'reservedBalance', 'activeWithdrawalId', 'updatedAt']) &&
         'activeWithdrawalId' in data &&
         data.activeWithdrawalId is string &&
-        isValidId(data.activeWithdrawalId) &&
         isValidWithdrawalBalanceDelta(userId, data.activeWithdrawalId, prev, data);
+    }
+
+    function isValidAdCreditDelta(userId, claimId, prev, data) {
+      let claimPath = /databases/$(database)/documents/ad_claims/$(claimId);
+      let claimAfter = getAfter(claimPath).data;
+      let txPath = /databases/$(database)/documents/transactions/$('ad_' + claimId);
+      return !exists(claimPath) &&
+        existsAfter(claimPath) &&
+        claimAfter.userId == userId &&
+        claimAfter.status == 'VERIFIED' &&
+        claimId == userId + '_' + claimAfter.dateKey + '_' + string(claimAfter.adIndex) &&
+        data.availableBalance == prev.availableBalance + claimAfter.rewardCoins &&
+        data.totalEarned == prev.totalEarned + claimAfter.rewardCoins &&
+        data.adsCompletedTotal == prev.adsCompletedTotal + 1 &&
+        existsAfter(txPath);
+    }
+
+    function isAtomicUserAdCredit(userId) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      return data.diff(prev).affectedKeys().hasOnly(['availableBalance', 'totalEarned', 'adsCompletedTotal', 'lastAdClaimId', 'updatedAt']) &&
+        'lastAdClaimId' in data &&
+        data.lastAdClaimId is string &&
+        isValidAdCreditDelta(userId, data.lastAdClaimId, prev, data);
     }
 
     // --- COLLECTION RULES ---
@@ -445,7 +464,8 @@ service cloud.firestore {
         incoming().adsCompletedTotal == 0 &&
         incoming().accountBlocked == false &&
         (!('activeWithdrawalId' in incoming()) || incoming().activeWithdrawalId == null) &&
-        (!('lastRedeemCode' in incoming()) || incoming().lastRedeemCode == null);
+        (!('lastRedeemCode' in incoming()) || incoming().lastRedeemCode == null) &&
+        (!('lastAdClaimId' in incoming()) || incoming().lastAdClaimId == null);
 
       allow update: if isSignedIn() &&
         isValidId(userId) &&
@@ -458,10 +478,13 @@ service cloud.firestore {
           (
             request.auth.uid == userId &&
             existing().accountBlocked == false &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
-          ) ||
-          isAtomicUserRedeemCredit(userId) ||
-          isAtomicUserWithdrawalReserve(userId)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']) ||
+              isAtomicUserAdCredit(userId) ||
+              isAtomicUserRedeemCredit(userId) ||
+              isAtomicUserWithdrawalReserve(userId)
+            )
+          )
         );
 
       allow delete: if false;
@@ -597,16 +620,21 @@ service cloud.firestore {
         isValidAdClaim(incoming()) &&
         claimId == request.auth.uid + '_' + incoming().dateKey + '_' + string(incoming().adIndex) &&
         incoming().userId == request.auth.uid &&
-        incoming().status == 'PENDING_VERIFICATION' &&
+        incoming().status == 'VERIFIED' &&
         incoming().verificationSource == 'ADMOB_REWARDED_SDK' &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountBlocked == false &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastAdClaimId == claimId &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance + incoming().rewardCoins &&
+        existsAfter(/databases/$(database)/documents/transactions/$('ad_' + claimId)) &&
         (
-          !exists(/databases/$(database)/documents/app_settings/global) ||
-          (
+          exists(/databases/$(database)/documents/app_settings/global) ? (
             get(/databases/$(database)/documents/app_settings/global).data.adsEnabled == true &&
             incoming().adIndex <= get(/databases/$(database)/documents/app_settings/global).data.dailyAdLimit &&
             incoming().rewardCoins == get(/databases/$(database)/documents/app_settings/global).data.rewardPerAd
+          ) : (
+            incoming().adIndex <= 10 &&
+            incoming().rewardCoins == 20
           )
         );
 
@@ -722,6 +750,16 @@ service cloud.firestore {
             !exists(/databases/$(database)/documents/withdrawals/$(incoming().referenceId)) &&
             existsAfter(/databases/$(database)/documents/withdrawals/$(incoming().referenceId)) &&
             incoming().amountCoins == getAfter(/databases/$(database)/documents/withdrawals/$(incoming().referenceId)).data.amountCoins
+          ) ||
+          (
+            isSignedIn() &&
+            incoming().userId == request.auth.uid &&
+            incoming().type == 'AD_REWARD' &&
+            incoming().direction == 'CREDIT' &&
+            txId == 'ad_' + incoming().referenceId &&
+            !exists(/databases/$(database)/documents/ad_claims/$(incoming().referenceId)) &&
+            existsAfter(/databases/$(database)/documents/ad_claims/$(incoming().referenceId)) &&
+            incoming().amountCoins == getAfter(/databases/$(database)/documents/ad_claims/$(incoming().referenceId)).data.rewardCoins
           )
         );
 

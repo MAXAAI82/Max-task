@@ -28,6 +28,7 @@ data class UserProfile(
     val accountBlocked: Boolean = false,
     val activeWithdrawalId: String? = null,
     val lastRedeemCode: String? = null,
+    val lastAdClaimId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -126,7 +127,7 @@ data class AdClaim(
     val rewardCoins: Long = 0L,
     val adUnitId: String = DEFAULT_TEST_REWARDED_AD_UNIT_ID,
     val verificationSource: String = "ADMOB_REWARDED_SDK",
-    val status: String = "PENDING_VERIFICATION", // PENDING_VERIFICATION, CREDITED, REJECTED
+    val status: String = "VERIFIED", // VERIFIED, CREDITED, PENDING_VERIFICATION, REJECTED
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

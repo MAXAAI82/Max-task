@@ -176,11 +176,14 @@ class MaxTaskViewModel(
                     )
                     _actionBusy.value = false
                     result.onSuccess { claim ->
-                        _statusBanner.value =
-                            "Rewarded ad #${claim.adIndex} completed! +${claim.rewardCoins} coins submitted for verification."
+                        val creditMsg = "+${claim.rewardCoins} Coins credited to your wallet!"
+                        _statusBanner.value = creditMsg
+                        _errorToast.value = creditMsg
                         preloadRewardedAd(activity)
                     }.onFailure { err ->
-                        _statusBanner.value = friendlyFirestoreMessage(err, "Could not record ad completion.")
+                        val errMsg = friendlyFirestoreMessage(err, "Could not credit ad reward.")
+                        _statusBanner.value = errMsg
+                        _errorToast.value = errMsg
                     }
                 }
             },

@@ -129,15 +129,15 @@ fun AdminAdMobSettingsSection(
         adClaims.filter { it.dateKey == todayDateKey }
     }
     val todayTotalSessions = todayClaims.size
-    val todayVerifiedCompletions = todayClaims.count { it.status == "CREDITED" }
+    val todayVerifiedCompletions = todayClaims.count { it.status == "VERIFIED" || it.status == "CREDITED" }
     val pendingVerificationCount = remember(adClaims) {
         adClaims.count { it.status == "PENDING_VERIFICATION" }
     }
     val totalRewardedCompletions = remember(adClaims) {
-        adClaims.count { it.status == "CREDITED" }
+        adClaims.count { it.status == "VERIFIED" || it.status == "CREDITED" }
     }
     val totalAdCoinsDistributed = remember(adClaims) {
-        adClaims.filter { it.status == "CREDITED" }.sumOf { it.rewardCoins }
+        adClaims.filter { it.status == "VERIFIED" || it.status == "CREDITED" }.sumOf { it.rewardCoins }
     }
 
     Column(

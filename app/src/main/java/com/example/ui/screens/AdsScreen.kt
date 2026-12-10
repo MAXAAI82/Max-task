@@ -275,13 +275,13 @@ fun AdsScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Genuine AdMob Verification",
+                            text = "Instant AdMob Reward Verification",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = DeepBlack
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Rewards are strictly triggered by Google AdMob's OnUserEarnedReward callback with Server-Side Verification (SSV) payload tagging. Each daily slot (${todayDateKey}) uses a deterministic ID to block duplicate claims. Mode: ${if (isTestUnit) "Development Test Mode" else "Live AdMob"} • Placement: ${settings.adPlacement} • Cooldown: ${settings.adFrequencyMinutes} min.",
+                            text = "Coins are credited immediately to your wallet upon Google AdMob's OnUserEarnedReward callback. Each daily slot (${todayDateKey}) uses a deterministic ID to enforce your daily limit and block duplicate claims. Mode: ${if (isTestUnit) "Development Test Mode" else "Live AdMob"} • Placement: ${settings.adPlacement} • Cooldown: ${settings.adFrequencyMinutes} min.",
                             style = MaterialTheme.typography.bodySmall,
                             color = DarkGrey
                         )
@@ -313,10 +313,11 @@ fun AdsScreen(
                         SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(it.toDate())
                     } ?: claim.dateKey
                 }
+                val isVerifiedOrCredited = claim.status == "VERIFIED" || claim.status == "CREDITED"
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(14.dp),
-                    accentGlow = if (claim.status == "CREDITED") ElectricBlue else BorderGrey
+                    accentGlow = if (isVerifiedOrCredited) ElectricBlue else BorderGrey
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -350,7 +351,7 @@ fun AdsScreen(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = if (claim.status == "CREDITED") ElectricBlue else DeepBlack
+                            color = if (isVerifiedOrCredited) ElectricBlue else DeepBlack
                         )
                     }
                 }

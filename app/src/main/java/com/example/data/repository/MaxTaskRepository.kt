@@ -496,8 +496,10 @@ class MaxTaskRepository(
     }
 
     /**
-     * Records a genuine completed AdMob Rewarded Ad claim with a deterministic daily slot ID
-     * ({uid}_{YYYY-MM-DD}_{adIndex}) to enforce daily limits and block duplicate rewards.
+     * Atomically records a completed Google AdMob Rewarded Ad (OnUserEarnedReward) with a
+     * deterministic daily slot ID ({uid}_{YYYY-MM-DD}_{adIndex}), marks it VERIFIED, immediately
+     * credits availableBalance & totalEarned, increments adsCompletedTotal, and inserts a
+     * verified AD_REWARD transaction ledger entry.
      */
     suspend fun recordVerifiedAdCompletion(
         adUnitId: String,
@@ -515,34 +517,100 @@ class MaxTaskRepository(
             val dateKey = currentDateKeyUtc()
             val claimId = "${uid}_${dateKey}_$nextIndex"
             path = "ad_claims/$claimId"
-            val docRef = db.collection("ad_claims").document(claimId)
 
+            val userRef = db.collection("users").document(uid)
+            val claimRef = db.collection("ad_claims").document(claimId)
+            val txRef = db.collection("transactions").document("ad_$claimId")
+            val settingsRef = db.collection("app_settings").document("global")
             val resolvedUnit = adUnitId.ifBlank { DEFAULT_TEST_REWARDED_AD_UNIT_ID }.take(120)
-            val payload = mapOf(
-                "userId" to uid,
-                "dateKey" to dateKey,
-                "adIndex" to nextIndex.toLong(),
-                "rewardCoins" to settings.rewardPerAd,
-                "adUnitId" to resolvedUnit,
-                "verificationSource" to "ADMOB_REWARDED_SDK",
-                "status" to "PENDING_VERIFICATION",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
 
-            Result.success(
+            val creditedClaim = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                check(userSnap.exists()) { "User profile not found. Please wait a moment and try again." }
+                check(userSnap.getBoolean("accountBlocked") != true) {
+                    "Your account is restricted from earning ad rewards."
+                }
+
+                val existingClaim = tx.get(claimRef)
+                if (existingClaim.exists()) {
+                    throw IllegalStateException("Reward for Daily Ad #$nextIndex was already credited.")
+                }
+
+                val settingsSnap = tx.get(settingsRef)
+                val liveAdsEnabled = if (settingsSnap.exists()) {
+                    settingsSnap.getBoolean("adsEnabled") != false
+                } else {
+                    true
+                }
+                val liveDailyLimit = if (settingsSnap.exists()) {
+                    settingsSnap.getLong("dailyAdLimit") ?: 10L
+                } else {
+                    10L
+                }
+                val liveRewardCoins = if (settingsSnap.exists()) {
+                    settingsSnap.getLong("rewardPerAd") ?: 20L
+                } else {
+                    20L
+                }
+
+                check(liveAdsEnabled) { "Daily rewarded ads are currently paused by admin." }
+                check(nextIndex.toLong() <= liveDailyLimit) {
+                    "Daily ad limit reached ($liveDailyLimit/$liveDailyLimit). Resets at midnight UTC."
+                }
+                check(liveRewardCoins >= 1L) { "Ad reward amount is not configured." }
+
+                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
+                val currentTotalEarned = userSnap.getLong("totalEarned") ?: 0L
+                val currentAdsCompleted = userSnap.getLong("adsCompletedTotal") ?: 0L
+
+                val claimPayload = mapOf(
+                    "userId" to uid,
+                    "dateKey" to dateKey,
+                    "adIndex" to nextIndex.toLong(),
+                    "rewardCoins" to liveRewardCoins,
+                    "adUnitId" to resolvedUnit,
+                    "verificationSource" to "ADMOB_REWARDED_SDK",
+                    "status" to "VERIFIED",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+
+                val txPayload = mapOf(
+                    "userId" to uid,
+                    "type" to "AD_REWARD",
+                    "direction" to "CREDIT",
+                    "amountCoins" to liveRewardCoins,
+                    "title" to "Daily Rewarded Ad #$nextIndex",
+                    "referenceId" to claimId,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+
+                tx.set(claimRef, claimPayload)
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "availableBalance" to (currentBalance + liveRewardCoins),
+                        "totalEarned" to (currentTotalEarned + liveRewardCoins),
+                        "adsCompletedTotal" to (currentAdsCompleted + 1L),
+                        "lastAdClaimId" to claimId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(txRef, txPayload)
+
                 AdClaim(
                     id = claimId,
                     userId = uid,
                     dateKey = dateKey,
                     adIndex = nextIndex.toLong(),
-                    rewardCoins = settings.rewardPerAd,
+                    rewardCoins = liveRewardCoins,
                     adUnitId = resolvedUnit,
                     verificationSource = "ADMOB_REWARDED_SDK",
-                    status = "PENDING_VERIFICATION"
+                    status = "VERIFIED"
                 )
-            )
+            }.await()
+
+            Result.success(creditedClaim)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

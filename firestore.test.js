@@ -272,7 +272,7 @@ test("Tasks & Submissions: deterministic ID, reward integrity, query alignment, 
   );
 });
 
-test("Daily Ad Claims & App Settings: AdMob validation and daily limit enforcement", async () => {
+test("Daily Ad Claims & App Settings: atomic instant auto-credit, duplicate slot block, tamper block, and daily limit enforcement", async () => {
   const admin = adminDb();
   const alice = userDb(ALICE_UID);
   const ts = pastDate(5000);
@@ -292,33 +292,132 @@ test("Daily Ad Claims & App Settings: AdMob validation and daily limit enforceme
   );
   await assertSucceeds(admin.collection("app_settings").doc("global").set(settings));
 
-  const claimId = `${ALICE_UID}_2026-12-09_1`;
-  await assertSucceeds(
-    alice.collection("ad_claims").doc(claimId).set({
-      userId: ALICE_UID,
-      dateKey: "2026-12-09",
-      adIndex: 1,
-      rewardCoins: 25,
-      adUnitId: "ca-app-pub-3940256099942544/5224354917",
-      verificationSource: "ADMOB_REWARDED_SDK",
-      status: "PENDING_VERIFICATION",
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
-  await assertFails(
-    alice.collection("ad_claims").doc(`${ALICE_UID}_2026-12-09_3`).set({
-      userId: ALICE_UID,
-      dateKey: "2026-12-09",
-      adIndex: 3,
-      rewardCoins: 25,
-      adUnitId: "ca-app-pub-3940256099942544/5224354917",
-      verificationSource: "ADMOB_REWARDED_SDK",
-      status: "PENDING_VERIFICATION",
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
+  const claimId1 = `${ALICE_UID}_2026-12-09_1`;
+
+  // Tampered reward amount (999 instead of configured 25) fails
+  const tamperAdBatch = alice.batch();
+  tamperAdBatch.set(alice.collection("ad_claims").doc(claimId1), {
+    userId: ALICE_UID,
+    dateKey: "2026-12-09",
+    adIndex: 1,
+    rewardCoins: 999,
+    adUnitId: "ca-app-pub-3940256099942544/5224354917",
+    verificationSource: "ADMOB_REWARDED_SDK",
+    status: "VERIFIED",
+    createdAt: pastDate(1000),
+    updatedAt: pastDate(1000),
+  });
+  tamperAdBatch.update(alice.collection("users").doc(ALICE_UID), {
+    availableBalance: 999,
+    totalEarned: 999,
+    adsCompletedTotal: 1,
+    lastAdClaimId: claimId1,
+    updatedAt: pastDate(1000),
+  });
+  tamperAdBatch.set(alice.collection("transactions").doc(`ad_${claimId1}`), {
+    userId: ALICE_UID,
+    type: "AD_REWARD",
+    direction: "CREDIT",
+    amountCoins: 999,
+    title: "Daily Rewarded Ad #1",
+    referenceId: claimId1,
+    createdAt: pastDate(1000),
+  });
+  await assertFails(tamperAdBatch.commit());
+
+  // Valid atomic instant auto-credit succeeds
+  const validAdBatch = alice.batch();
+  validAdBatch.set(alice.collection("ad_claims").doc(claimId1), {
+    userId: ALICE_UID,
+    dateKey: "2026-12-09",
+    adIndex: 1,
+    rewardCoins: 25,
+    adUnitId: "ca-app-pub-3940256099942544/5224354917",
+    verificationSource: "ADMOB_REWARDED_SDK",
+    status: "VERIFIED",
+    createdAt: pastDate(900),
+    updatedAt: pastDate(900),
+  });
+  validAdBatch.update(alice.collection("users").doc(ALICE_UID), {
+    availableBalance: 25,
+    totalEarned: 25,
+    adsCompletedTotal: 1,
+    lastAdClaimId: claimId1,
+    updatedAt: pastDate(900),
+  });
+  validAdBatch.set(alice.collection("transactions").doc(`ad_${claimId1}`), {
+    userId: ALICE_UID,
+    type: "AD_REWARD",
+    direction: "CREDIT",
+    amountCoins: 25,
+    title: "Daily Rewarded Ad #1",
+    referenceId: claimId1,
+    createdAt: pastDate(900),
+  });
+  await assertSucceeds(validAdBatch.commit());
+
+  // Duplicate claim on the same slot fails
+  const dupAdBatch = alice.batch();
+  dupAdBatch.set(alice.collection("ad_claims").doc(claimId1), {
+    userId: ALICE_UID,
+    dateKey: "2026-12-09",
+    adIndex: 1,
+    rewardCoins: 25,
+    adUnitId: "ca-app-pub-3940256099942544/5224354917",
+    verificationSource: "ADMOB_REWARDED_SDK",
+    status: "VERIFIED",
+    createdAt: pastDate(800),
+    updatedAt: pastDate(800),
+  });
+  dupAdBatch.update(alice.collection("users").doc(ALICE_UID), {
+    availableBalance: 50,
+    totalEarned: 50,
+    adsCompletedTotal: 2,
+    lastAdClaimId: claimId1,
+    updatedAt: pastDate(800),
+  });
+  dupAdBatch.set(alice.collection("transactions").doc(`ad_${claimId1}`), {
+    userId: ALICE_UID,
+    type: "AD_REWARD",
+    direction: "CREDIT",
+    amountCoins: 25,
+    title: "Daily Rewarded Ad #1",
+    referenceId: claimId1,
+    createdAt: pastDate(800),
+  });
+  await assertFails(dupAdBatch.commit());
+
+  // Exceeding dailyAdLimit (adIndex 3 > dailyAdLimit 2) fails
+  const overLimitId = `${ALICE_UID}_2026-12-09_3`;
+  const overLimitBatch = alice.batch();
+  overLimitBatch.set(alice.collection("ad_claims").doc(overLimitId), {
+    userId: ALICE_UID,
+    dateKey: "2026-12-09",
+    adIndex: 3,
+    rewardCoins: 25,
+    adUnitId: "ca-app-pub-3940256099942544/5224354917",
+    verificationSource: "ADMOB_REWARDED_SDK",
+    status: "VERIFIED",
+    createdAt: pastDate(700),
+    updatedAt: pastDate(700),
+  });
+  overLimitBatch.update(alice.collection("users").doc(ALICE_UID), {
+    availableBalance: 50,
+    totalEarned: 50,
+    adsCompletedTotal: 2,
+    lastAdClaimId: overLimitId,
+    updatedAt: pastDate(700),
+  });
+  overLimitBatch.set(alice.collection("transactions").doc(`ad_${overLimitId}`), {
+    userId: ALICE_UID,
+    type: "AD_REWARD",
+    direction: "CREDIT",
+    amountCoins: 25,
+    title: "Daily Rewarded Ad #3",
+    referenceId: overLimitId,
+    createdAt: pastDate(700),
+  });
+  await assertFails(overLimitBatch.commit());
 });
 
 test("Redeem Code System: atomic redemption succeeds once, blocks duplicates, expired, disabled, and self-minting", async () => {

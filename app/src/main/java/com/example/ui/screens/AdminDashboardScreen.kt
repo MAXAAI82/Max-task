@@ -151,7 +151,7 @@ fun AdminDashboardScreen(
     val activeUsers = users.count { !it.accountBlocked }
     val totalTasks = tasks.size
     val pendingSubmissions = submissions.count { it.status == "PENDING" }
-    val totalAdsCompleted = adClaims.count { it.status == "CREDITED" }
+    val totalAdsCompleted = adClaims.count { it.status == "VERIFIED" || it.status == "CREDITED" }
     val totalRewardsDistributed = transactions.filter { it.direction == "CREDIT" }.sumOf { it.amountCoins }
     val pendingWithdrawals = withdrawals.count { it.status == "PENDING" }
     val totalReferralEarnings = users.sumOf { it.totalReferralEarnings }
@@ -584,7 +584,11 @@ fun AdminDashboardScreen(
                             }
                         }
                         items(adClaims, key = { "ad_${it.id}" }) { claim ->
-                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            val isAutoVerified = claim.status == "VERIFIED" || claim.status == "CREDITED"
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                accentGlow = if (isAutoVerified) ElectricBlue else BorderGrey
+                            ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -598,7 +602,7 @@ fun AdminDashboardScreen(
                                         GlassStatusPill(label = claim.status.replace('_', ' '), statusType = claim.status)
                                     }
                                     Text(
-                                        "User: ${claim.userId.take(12)}... • +${claim.rewardCoins} coins",
+                                        "User: ${claim.userId.take(12)}... • +${claim.rewardCoins} coins${if (claim.status == "VERIFIED") " • Auto-Credited" else ""}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = DarkGrey
                                     )
