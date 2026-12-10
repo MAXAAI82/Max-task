@@ -4,6 +4,7 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -98,15 +99,70 @@ import com.example.viewmodel.AdminSessionState
 import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.MaxTaskViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+
+private const val TAG_MAIN = "MaxTaskMain"
+
+private fun safeGetFirestore(context: android.content.Context): FirebaseFirestore {
+    val appContext = context.applicationContext
+    try {
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            FirebaseApp.initializeApp(appContext)
+        }
+    } catch (t: Throwable) {
+        Log.e(TAG_MAIN, "FirebaseApp initialization warning", t)
+    }
+    val databaseId = try {
+        appContext.getString(R.string.firestore_database_id).trim()
+    } catch (t: Throwable) {
+        Log.e(TAG_MAIN, "Failed to read firestore_database_id string resource", t)
+        ""
+    }
+    return try {
+        FirebaseFirestore.getInstance(databaseId)
+    } catch (t: Throwable) {
+        Log.e(TAG_MAIN, "FirebaseFirestore.getInstance($databaseId) failed: ${t.message}", t)
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(
+                appContext,
+                "Firestore init warning: ${t.localizedMessage ?: "retrying connection"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        val app = FirebaseApp.getInstance()
+        FirebaseFirestore.getInstance(app, databaseId)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private val adManager by lazy { RewardedAdManager() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Safe startup initialization so Firebase or AdMob issues never crash app launch
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG_MAIN, "FirebaseApp.initializeApp failed on startup", t)
+            Toast.makeText(
+                this,
+                "Firebase startup warning: ${t.localizedMessage ?: "check google-services.json"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        try {
+            adManager.initializeSdk(context = applicationContext)
+        } catch (t: Throwable) {
+            Log.e(TAG_MAIN, "MobileAds.initialize failed on startup", t)
+        }
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 AndroidColor.TRANSPARENT,
@@ -128,7 +184,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MaxTaskAppRoot(adManager: RewardedAdManager) {
     var splashFinished by rememberSaveable { mutableStateOf(false) }
-    var signedInUid by rememberSaveable { mutableStateOf(Firebase.auth.currentUser?.uid) }
+    var signedInUid by rememberSaveable {
+        mutableStateOf(runCatching { Firebase.auth.currentUser?.uid }.getOrNull())
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Single source of truth: stays active even while Google Account Chooser pauses the Activity
@@ -144,14 +202,17 @@ fun MaxTaskAppRoot(adManager: RewardedAdManager) {
                 }
             }
         }
+        val authInstance = runCatching { Firebase.auth }.getOrNull()
         val authListener = FirebaseAuth.AuthStateListener(syncUid)
         val idTokenListener = FirebaseAuth.IdTokenListener(syncUid)
-        Firebase.auth.addAuthStateListener(authListener)
-        Firebase.auth.addIdTokenListener(idTokenListener)
-        syncUid(Firebase.auth)
+        if (authInstance != null) {
+            authInstance.addAuthStateListener(authListener)
+            authInstance.addIdTokenListener(idTokenListener)
+            syncUid(authInstance)
+        }
         onDispose {
-            Firebase.auth.removeAuthStateListener(authListener)
-            Firebase.auth.removeIdTokenListener(idTokenListener)
+            authInstance?.removeAuthStateListener(authListener)
+            authInstance?.removeIdTokenListener(idTokenListener)
         }
     }
 
@@ -159,7 +220,7 @@ fun MaxTaskAppRoot(adManager: RewardedAdManager) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val liveUid = Firebase.auth.currentUser?.uid
+                val liveUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
                 if (liveUid != signedInUid) {
                     signedInUid = liveUid
                 }
@@ -174,7 +235,7 @@ fun MaxTaskAppRoot(adManager: RewardedAdManager) {
         return
     }
 
-    val activeUid = signedInUid ?: Firebase.auth.currentUser?.uid
+    val activeUid = signedInUid ?: runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
     if (activeUid.isNullOrBlank()) {
         AuthScreen(
             onAuthSuccess = { user ->
@@ -211,8 +272,7 @@ private fun AuthenticatedMaxTaskShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = safeGetFirestore(app)
                 MaxTaskViewModel(
                     repository = MaxTaskRepository(db),
                     currentUserId = currentUserId,
@@ -474,8 +534,7 @@ private fun AdminFlowContainer(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = safeGetFirestore(app)
                 AdminViewModel(
                     adminRepository = AdminRepository(db),
                     adminUid = currentUserId

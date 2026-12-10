@@ -86,9 +86,9 @@ class RewardedAdManager {
                         scope.launch(Dispatchers.Main) { onReady() }
                     }
                 }
-            } catch (e: Exception) {
-                val msg = "AdMob SDK could not initialize: ${e.message ?: "check ADMOB_APP_ID in AndroidManifest.xml"}"
-                Log.w(TAG, msg)
+            } catch (t: Throwable) {
+                val msg = "AdMob SDK could not initialize: ${t.message ?: "check APPLICATION_ID in AndroidManifest.xml"}"
+                Log.w(TAG, msg, t)
                 withContext(Dispatchers.Main) {
                     if (onError != null) {
                         onError(msg)
