@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="default_web_client_id" translatable="false">198279744847-78o6ff1hmej98nsbv5bo3mrfdu53hb2c.apps.googleusercontent.com</string>
-    <string name="firestore_database_id" translatable="false">(default)</string>
 </resources>
