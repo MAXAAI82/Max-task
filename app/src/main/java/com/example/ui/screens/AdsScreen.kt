@@ -1,0 +1,358 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.ads.RewardedAdLoadState
+import com.example.data.model.AdClaim
+import com.example.data.model.AppSettings
+import com.example.data.model.DEFAULT_TEST_REWARDED_AD_UNIT_ID
+import com.example.ui.components.GlassCard
+import com.example.ui.components.GlassEmptyState
+import com.example.ui.components.GlassPrimaryButton
+import com.example.ui.components.GlassSecondaryButton
+import com.example.ui.components.GlassSectionHeader
+import com.example.ui.components.GlassStatusPill
+import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.DarkGrey
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.MutedGrey
+import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.SkyBlueSoft
+import com.example.ui.theme.SoftWhite
+import com.example.ui.theme.SurfaceGrey
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+@Composable
+fun AdsScreen(
+    settings: AppSettings,
+    adClaims: List<AdClaim>,
+    adLoadState: RewardedAdLoadState,
+    todayDateKey: String,
+    actionBusy: Boolean,
+    onPreloadAd: () -> Unit,
+    onWatchAd: (Activity) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+
+    val todayClaims = remember(adClaims, todayDateKey) {
+        adClaims.filter { it.dateKey == todayDateKey }
+    }
+    val completedToday = todayClaims.size
+    val dailyLimit = settings.dailyAdLimit.toInt().coerceAtLeast(1)
+    val remainingToday = (dailyLimit - completedToday).coerceAtLeast(0)
+    val progress = (completedToday.toFloat() / dailyLimit.toFloat()).coerceIn(0f, 1f)
+    val isTestUnit = settings.rewardedAdUnitId.isBlank() ||
+        settings.rewardedAdUnitId == DEFAULT_TEST_REWARDED_AD_UNIT_ID
+
+    LaunchedEffect(settings.adsEnabled, settings.rewardedAdUnitId, completedToday) {
+        if (settings.adsEnabled && remainingToday > 0 && adLoadState is RewardedAdLoadState.Idle) {
+            onPreloadAd()
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("ads_screen_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item(key = "header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Daily Rewarded Ads",
+                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                        color = DeepBlack
+                    )
+                    Text(
+                        text = "Powered by Google AdMob Rewarded SDK",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DarkGrey
+                    )
+                }
+                GlassStatusPill(
+                    label = if (isTestUnit) "TEST ADS" else "LIVE ADMOB",
+                    statusType = if (isTestUnit) "PENDING" else "VERIFIED"
+                )
+            }
+        }
+
+        // Main Progress Gauge Card
+        item(key = "ads_gauge_card") {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                elevated = true,
+                accentGlow = ElectricBlue
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier.size(176.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = 14.dp.toPx()
+                            val inset = strokeWidth / 2f
+                            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                            drawArc(
+                                color = SurfaceGrey,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(ElectricBlue, SkyBlueSoft, RoyalBlue, ElectricBlue)
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "$completedToday / $dailyLimit",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 30.sp,
+                                color = DeepBlack
+                            )
+                            Text(
+                                text = "$remainingToday remaining",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DarkGrey
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "+${settings.rewardPerAd} coins / ad",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = ElectricBlue
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    // Ad SDK Status Bar
+                    val (statusText, statusColor) = when {
+                        !settings.adsEnabled -> "Daily ads are currently paused by admin" to DeepBlack
+                        remainingToday == 0 -> "Daily limit complete! Resets automatically at 00:00 UTC" to ElectricBlue
+                        adLoadState is RewardedAdLoadState.Loading -> "Loading verified AdMob Rewarded Ad..." to DarkGrey
+                        adLoadState is RewardedAdLoadState.Ready -> "Rewarded Ad Ready — watch to completion to earn" to ElectricBlue
+                        adLoadState is RewardedAdLoadState.Unavailable -> adLoadState.reason to DeepBlack
+                        else -> "Tap Reload Ad to fetch a Google AdMob Rewarded Ad" to DarkGrey
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SoftWhite)
+                            .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = statusColor,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    GlassPrimaryButton(
+                        text = when {
+                            !settings.adsEnabled -> "Ads Paused by Admin"
+                            remainingToday == 0 -> "Daily Limit Reached ($dailyLimit/$dailyLimit)"
+                            adLoadState is RewardedAdLoadState.Loading -> "Loading Rewarded Ad..."
+                            adLoadState is RewardedAdLoadState.Ready -> "Watch Rewarded Ad (+${settings.rewardPerAd} Coins)"
+                            else -> "Ad Not Loaded Yet"
+                        },
+                        icon = Icons.Rounded.PlayCircle,
+                        loading = adLoadState is RewardedAdLoadState.Loading || actionBusy,
+                        enabled = settings.adsEnabled &&
+                            remainingToday > 0 &&
+                            adLoadState is RewardedAdLoadState.Ready &&
+                            activity != null &&
+                            !actionBusy,
+                        testTagName = "watch_rewarded_ad_button",
+                        onClick = {
+                            if (activity != null) {
+                                onWatchAd(activity)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    GlassSecondaryButton(
+                        text = "Reload AdMob Inventory",
+                        icon = Icons.Rounded.Refresh,
+                        accentColor = ElectricBlue,
+                        enabled = settings.adsEnabled && remainingToday > 0 && adLoadState !is RewardedAdLoadState.Loading,
+                        testTagName = "reload_ad_button",
+                        onClick = onPreloadAd,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Anti-Fraud & Server Verification Transparency Card
+        item(key = "ad_security_info") {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = BorderGrey) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = null,
+                        tint = ElectricBlue,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Genuine AdMob Verification",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = DeepBlack
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Rewards are strictly triggered by Google AdMob's OnUserEarnedReward callback with Server-Side Verification (SSV) payload tagging. Each daily slot (${todayDateKey}) uses a deterministic ID to block duplicate claims. Placement: ${settings.adPlacement} • Cooldown: ${settings.adFrequencyMinutes} min.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DarkGrey
+                        )
+                    }
+                }
+            }
+        }
+
+        // Daily Ad History
+        item(key = "ad_history_header") {
+            GlassSectionHeader(
+                title = "Daily Ad Earning History",
+                subtitle = "${adClaims.size} total verified ad sessions"
+            )
+        }
+
+        if (adClaims.isEmpty()) {
+            item(key = "ad_history_empty") {
+                GlassEmptyState(
+                    icon = Icons.Rounded.History,
+                    title = "No Completed Ads Yet",
+                    message = "Watch a Google AdMob Rewarded Ad to completion to record your first daily earning."
+                )
+            }
+        } else {
+            items(adClaims, key = { it.id }) { claim ->
+                val timeStr = remember(claim.createdAt) {
+                    claim.createdAt?.let {
+                        SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(it.toDate())
+                    } ?: claim.dateKey
+                }
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(14.dp),
+                    accentGlow = if (claim.status == "CREDITED") ElectricBlue else BorderGrey
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Daily Ad #${claim.adIndex}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = DeepBlack
+                                )
+                                GlassStatusPill(
+                                    label = claim.status.replace('_', ' '),
+                                    statusType = claim.status
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${claim.dateKey} • $timeStr",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedGrey
+                            )
+                        }
+                        Text(
+                            text = "+${claim.rewardCoins}",
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = if (claim.status == "CREDITED") ElectricBlue else DeepBlack
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

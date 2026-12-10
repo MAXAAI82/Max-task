@@ -1,0 +1,199 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+const val DEFAULT_TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val photoUrl: String? = null,
+    val referralCode: String = "",
+    val referredByCode: String? = null,
+    val availableBalance: Long = 0L,
+    val totalEarned: Long = 0L,
+    val totalReferralEarnings: Long = 0L,
+    val adsCompletedTotal: Long = 0L,
+    val accountBlocked: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AppSettings(
+    @DocumentId val id: String = "global",
+    val adsEnabled: Boolean = true,
+    val dailyAdLimit: Long = 10L,
+    val rewardPerAd: Long = 20L,
+    val adPlacement: String = "DAILY_ADS_HUB",
+    val adFrequencyMinutes: Long = 1L,
+    val rewardedAdUnitId: String = DEFAULT_TEST_REWARDED_AD_UNIT_ID,
+    val referralsEnabled: Boolean = true,
+    val referralBonusCoins: Long = 100L,
+    val referralConditionText: String = "Invited friend signs in and completes their first approved task",
+    val maxReferralRewards: Long = 100L,
+    val minWithdrawalCoins: Long = 100L,
+    val tasksEnabled: Boolean = true,
+    val withdrawalsEnabled: Boolean = true,
+    val maintenanceMode: Boolean = false,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminSecurityConfig(
+    @DocumentId val id: String = "config",
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
+    val iterations: Long = 120_000L,
+    val mustChangePassword: Boolean = true,
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TaskItem(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val instructions: String = "",
+    val category: String = "DAILY", // DAILY, SOCIAL, SPECIAL, FEATURED
+    val rewardCoins: Long = 50L,
+    val maxCompletions: Long = 1000L,
+    val currentCompletions: Long = 0L,
+    val actionUrl: String? = null,
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TaskSubmission(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val taskId: String = "",
+    val taskTitle: String = "",
+    val rewardCoins: Long = 0L,
+    val proofText: String = "",
+    val proofUrl: String? = null,
+    val proofHash: String = "",
+    val status: String = "PENDING", // PENDING, APPROVED, REJECTED
+    val adminNote: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdClaim(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = "",
+    val adIndex: Long = 1L,
+    val rewardCoins: Long = 0L,
+    val adUnitId: String = DEFAULT_TEST_REWARDED_AD_UNIT_ID,
+    val verificationSource: String = "ADMOB_REWARDED_SDK",
+    val status: String = "PENDING_VERIFICATION", // PENDING_VERIFICATION, CREDITED, REJECTED
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralRecord(
+    @DocumentId val id: String = "",
+    val referrerUid: String = "",
+    val referredUserId: String = "",
+    val referredUserName: String = "",
+    val referralCode: String = "",
+    val bonusCoins: Long = 0L,
+    val status: String = "PENDING", // PENDING, CREDITED, REJECTED
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class WithdrawalRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val upiId: String = "",
+    val amountCoins: Long = 0L,
+    val status: String = "PENDING", // PENDING, APPROVED, REJECTED
+    val adminNote: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class WalletTransaction(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val type: String = "TASK_REWARD", // TASK_REWARD, AD_REWARD, REFERRAL_BONUS, WITHDRAWAL, ADMIN_ADJUSTMENT
+    val direction: String = "CREDIT", // CREDIT, DEBIT
+    val amountCoins: Long = 0L,
+    val title: String = "",
+    val referenceId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PromoBanner(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val badge: String = "FEATURED",
+    val actionLabel: String = "Explore",
+    val actionUrl: String? = null,
+    val bannerType: String = "PROMO", // PROMO, ANNOUNCEMENT
+    val themeStyle: String = "VAULT", // VAULT, REWARDS, CYAN
+    val active: Boolean = true,
+    val priority: Long = 10L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserNotification(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val body: String = "",
+    val category: String = "ANNOUNCEMENT", // TASK, AD, REFERRAL, WITHDRAWAL, ANNOUNCEMENT
+    val read: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Announcement(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val body: String = "",
+    val category: String = "ANNOUNCEMENT", // ANNOUNCEMENT, NEW_TASK, PROMO
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}

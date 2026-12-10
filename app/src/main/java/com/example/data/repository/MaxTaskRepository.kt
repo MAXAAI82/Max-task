@@ -1,0 +1,648 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.R
+import com.example.data.model.AdClaim
+import com.example.data.model.Announcement
+import com.example.data.model.AppSettings
+import com.example.data.model.DEFAULT_TEST_REWARDED_AD_UNIT_ID
+import com.example.data.model.PromoBanner
+import com.example.data.model.ReferralRecord
+import com.example.data.model.TaskItem
+import com.example.data.model.TaskSubmission
+import com.example.data.model.UserNotification
+import com.example.data.model.UserProfile
+import com.example.data.model.WalletTransaction
+import com.example.data.model.WithdrawalRequest
+import com.example.data.security.AdminCrypto
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+class MaxTaskRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    }
+
+    fun currentDateKeyUtc(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return sdf.format(Date())
+    }
+
+    /**
+     * Ensures the authenticated Google user has a Firestore profile at /users/{uid}
+     * and a public referral lookup document at /referral_codes/{code}.
+     */
+    suspend fun ensureUserProfileExists(): Result<UserProfile> {
+        var path = "users/unauthenticated"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("User must be signed in with Google.")
+            val uid = user.uid
+            path = "users/$uid"
+            val userRef = db.collection("users").document(uid)
+            val snap = userRef.get().await()
+            if (snap.exists()) {
+                val existing = snap.toObject(
+                    UserProfile::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: UserProfile(userId = uid)
+                // Ensure referral code lookup exists
+                if (existing.referralCode.isNotBlank()) {
+                    ensureReferralLookup(existing.referralCode, uid, existing.displayName)
+                }
+                return Result.success(existing)
+            }
+
+            val displayName = (user.displayName?.trim()?.take(60))
+                ?.takeIf { it.isNotBlank() } ?: "MaxTask Member"
+            val email = (user.email?.trim()?.take(120))
+                ?.takeIf { it.length >= 3 } ?: "$uid@maxtask.app"
+            val photoUrl = user.photoUrl?.toString()?.take(500)
+            val referralCode = AdminCrypto.generateReferralCode(uid)
+
+            val payload = mapOf(
+                "userId" to uid,
+                "displayName" to displayName,
+                "email" to email,
+                "photoUrl" to photoUrl,
+                "referralCode" to referralCode,
+                "availableBalance" to 0L,
+                "totalEarned" to 0L,
+                "totalReferralEarnings" to 0L,
+                "adsCompletedTotal" to 0L,
+                "accountBlocked" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            userRef.set(payload).await()
+            ensureReferralLookup(referralCode, uid, displayName)
+
+            val created = userRef.get().await().toObject(
+                UserProfile::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: UserProfile(
+                id = uid,
+                userId = uid,
+                displayName = displayName,
+                email = email,
+                photoUrl = photoUrl,
+                referralCode = referralCode
+            )
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun ensureReferralLookup(code: String, uid: String, ownerName: String) {
+        val codeRef = db.collection("referral_codes").document(code)
+        try {
+            val snap = codeRef.get().await()
+            if (!snap.exists()) {
+                val payload = mapOf(
+                    "code" to code,
+                    "ownerUid" to uid,
+                    "ownerName" to ownerName.take(60).ifBlank { "Member" },
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                codeRef.set(payload).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "referral_codes/$code")
+        }
+    }
+
+    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+        val path = "users/$userId"
+        emitAll(
+            db.collection("users").document(userId)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(
+                            UserProfile::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else null
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.GET, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAppSettings(userId: String): Flow<AppSettings> = flow {
+        val path = "app_settings/global"
+        emitAll(
+            db.collection("app_settings").document("global")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(
+                            AppSettings::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: AppSettings()
+                    } else AppSettings()
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.GET, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeActiveTasks(userId: String): Flow<List<TaskItem>> = flow {
+        val path = "tasks"
+        emitAll(
+            db.collection("tasks")
+                .whereEqualTo("active", true)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        TaskItem::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserSubmissions(userId: String): Flow<List<TaskSubmission>> = flow {
+        val path = "task_submissions"
+        emitAll(
+            db.collection("task_submissions")
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        TaskSubmission::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserAdClaims(userId: String): Flow<List<AdClaim>> = flow {
+        val path = "ad_claims"
+        emitAll(
+            db.collection("ad_claims")
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        AdClaim::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserReferrals(userId: String): Flow<List<ReferralRecord>> = flow {
+        val path = "referrals"
+        emitAll(
+            db.collection("referrals")
+                .whereEqualTo("referrerUid", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        ReferralRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyReferralClaim(userId: String): Flow<ReferralRecord?> = flow {
+        val path = "referrals/$userId"
+        emitAll(
+            db.collection("referrals").document(userId)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(
+                            ReferralRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else null
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.GET, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserWithdrawals(userId: String): Flow<List<WithdrawalRequest>> = flow {
+        val path = "withdrawals"
+        emitAll(
+            db.collection("withdrawals")
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        WithdrawalRequest::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserTransactions(userId: String): Flow<List<WalletTransaction>> = flow {
+        val path = "transactions"
+        emitAll(
+            db.collection("transactions")
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        WalletTransaction::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeActiveBanners(userId: String): Flow<List<PromoBanner>> = flow {
+        val path = "banners"
+        emitAll(
+            db.collection("banners")
+                .whereEqualTo("active", true)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        PromoBanner::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.priority }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeActiveAnnouncements(userId: String): Flow<List<Announcement>> = flow {
+        val path = "announcements"
+        emitAll(
+            db.collection("announcements")
+                .whereEqualTo("active", true)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        Announcement::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserNotifications(userId: String): Flow<List<UserNotification>> = flow {
+        val path = "users/$userId/notifications"
+        emitAll(
+            db.collection("users").document(userId).collection("notifications")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        UserNotification::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun updateDisplayName(newName: String): Result<Unit> {
+        var path = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            val cleaned = newName.trim()
+            require(cleaned.length in 1..60) { "Display name must be 1 to 60 characters." }
+            path = "users/$uid"
+            db.collection("users").document(uid)
+                .update(
+                    mapOf(
+                        "displayName" to cleaned,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitTaskProof(
+        task: TaskItem,
+        profile: UserProfile,
+        proofText: String,
+        proofUrl: String?
+    ): Result<Unit> {
+        var path = "task_submissions"
+        return try {
+            val uid = requireUserId()
+            require(!profile.accountBlocked) { "Your account is currently restricted." }
+            val trimmedProof = proofText.trim()
+            require(trimmedProof.length in 3..1000) { "Proof description must be 3 to 1000 characters." }
+            val cleanedUrl = proofUrl?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+            if (cleanedUrl != null) {
+                require(
+                    cleanedUrl.startsWith("https://") ||
+                        cleanedUrl.startsWith("http://") ||
+                        cleanedUrl.startsWith("photo_picker:")
+                ) { "Proof link must be a valid https:// URL or selected image reference." }
+            }
+
+            val submissionId = "${task.id}_$uid"
+            path = "task_submissions/$submissionId"
+            val docRef = db.collection("task_submissions").document(submissionId)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                return Result.failure(IllegalStateException("You already submitted proof for this task."))
+            }
+
+            val proofHash = AdminCrypto.sha256Hex("${task.id}|$trimmedProof|${cleanedUrl ?: ""}")
+            val payload = mapOf(
+                "userId" to uid,
+                "userEmail" to profile.email.ifBlank { "$uid@maxtask.app" },
+                "userName" to profile.displayName.ifBlank { "Member" },
+                "taskId" to task.id,
+                "taskTitle" to task.title.take(100),
+                "rewardCoins" to task.rewardCoins,
+                "proofText" to trimmedProof,
+                "proofUrl" to cleanedUrl,
+                "proofHash" to proofHash,
+                "status" to "PENDING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Records a genuine completed AdMob Rewarded Ad claim with a deterministic daily slot ID
+     * ({uid}_{YYYY-MM-DD}_{adIndex}) to enforce daily limits and block duplicate rewards.
+     */
+    suspend fun recordVerifiedAdCompletion(
+        adUnitId: String,
+        settings: AppSettings,
+        completedTodayCount: Int
+    ): Result<AdClaim> {
+        var path = "ad_claims"
+        return try {
+            val uid = requireUserId()
+            require(settings.adsEnabled) { "Daily rewarded ads are currently paused by admin." }
+            val nextIndex = completedTodayCount + 1
+            require(nextIndex <= settings.dailyAdLimit) { "Daily ad limit reached. Resets at midnight UTC." }
+            require(settings.rewardPerAd >= 1) { "Ad reward amount is not configured." }
+
+            val dateKey = currentDateKeyUtc()
+            val claimId = "${uid}_${dateKey}_$nextIndex"
+            path = "ad_claims/$claimId"
+            val docRef = db.collection("ad_claims").document(claimId)
+
+            val resolvedUnit = adUnitId.ifBlank { DEFAULT_TEST_REWARDED_AD_UNIT_ID }.take(120)
+            val payload = mapOf(
+                "userId" to uid,
+                "dateKey" to dateKey,
+                "adIndex" to nextIndex.toLong(),
+                "rewardCoins" to settings.rewardPerAd,
+                "adUnitId" to resolvedUnit,
+                "verificationSource" to "ADMOB_REWARDED_SDK",
+                "status" to "PENDING_VERIFICATION",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+
+            Result.success(
+                AdClaim(
+                    id = claimId,
+                    userId = uid,
+                    dateKey = dateKey,
+                    adIndex = nextIndex.toLong(),
+                    rewardCoins = settings.rewardPerAd,
+                    adUnitId = resolvedUnit,
+                    verificationSource = "ADMOB_REWARDED_SDK",
+                    status = "PENDING_VERIFICATION"
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Applies a friend's referral code once per user (keyed by referredUserId).
+     * Looks up /referral_codes/{code} without exposing PII and blocks self-referral.
+     */
+    suspend fun applyReferralCode(
+        codeInput: String,
+        profile: UserProfile,
+        settings: AppSettings
+    ): Result<Unit> {
+        var path = "referrals"
+        return try {
+            val uid = requireUserId()
+            require(settings.referralsEnabled) { "Referral program is currently disabled by admin." }
+            val code = codeInput.trim().uppercase(Locale.US)
+            require(code.length in 6..16 && code.matches(Regex("^[A-Z0-9]+$"))) {
+                "Enter a valid 6–16 character alphanumeric referral code."
+            }
+            require(code != profile.referralCode) { "You cannot apply your own referral code." }
+
+            path = "referral_codes/$code"
+            val lookupSnap = db.collection("referral_codes").document(code).get().await()
+            if (!lookupSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Referral code not found."))
+            }
+            val referrerUid = lookupSnap.getString("ownerUid")
+                ?: return Result.failure(IllegalStateException("Invalid referral record."))
+            if (referrerUid == uid) {
+                return Result.failure(IllegalArgumentException("You cannot refer yourself."))
+            }
+
+            path = "referrals/$uid"
+            val refDoc = db.collection("referrals").document(uid)
+            if (refDoc.get().await().exists()) {
+                return Result.failure(IllegalStateException("A referral code has already been applied to your account."))
+            }
+
+            val payload = mapOf(
+                "referrerUid" to referrerUid,
+                "referredUserId" to uid,
+                "referredUserName" to profile.displayName.ifBlank { "Member" },
+                "referralCode" to code,
+                "bonusCoins" to settings.referralBonusCoins,
+                "status" to "PENDING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            refDoc.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun requestWithdrawal(
+        upiIdInput: String,
+        amountCoins: Long,
+        profile: UserProfile,
+        settings: AppSettings
+    ): Result<Unit> {
+        var path = "withdrawals"
+        return try {
+            val uid = requireUserId()
+            require(!profile.accountBlocked) { "Your account is restricted from withdrawals." }
+            require(settings.withdrawalsEnabled) { "Withdrawals are temporarily paused by admin." }
+            val upiId = upiIdInput.trim()
+            require(upiId.length in 5..100 && upiId.matches(Regex("^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$"))) {
+                "Enter a valid UPI ID (e.g. name@okaxis)."
+            }
+            require(amountCoins >= settings.minWithdrawalCoins) {
+                "Minimum withdrawal is ${settings.minWithdrawalCoins} coins."
+            }
+            require(amountCoins <= profile.availableBalance) {
+                "Insufficient available balance (${profile.availableBalance} coins)."
+            }
+
+            val docRef = db.collection("withdrawals").document()
+            path = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "userEmail" to profile.email.ifBlank { "$uid@maxtask.app" },
+                "userName" to profile.displayName.ifBlank { "Member" },
+                "upiId" to upiId,
+                "amountCoins" to amountCoins,
+                "status" to "PENDING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markNotificationRead(notificationId: String): Result<Unit> {
+        var path = "users/unknown/notifications/$notificationId"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/notifications/$notificationId"
+            db.collection("users").document(uid)
+                .collection("notifications").document(notificationId)
+                .update(mapOf("read" to true))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private fun logStreamErrorIfAuthenticated(
+        error: Throwable,
+        op: OperationType,
+        path: String,
+        expectedUid: String
+    ) {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (fsError == null && error is CancellationException) throw error
+        val exceptionToLog = fsError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser?.uid == expectedUid) {
+            handleFirestoreError(exceptionToLog, op, path)
+        }
+    }
+}
