@@ -44,16 +44,24 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +82,9 @@ import com.example.data.model.UiState
 import com.example.data.repository.AdminRepository
 import com.example.data.repository.MaxTaskRepository
 import com.example.ui.components.GlassBottomNavigationBar
+import com.example.ui.components.GlassCard
+import com.example.ui.components.GlassPrimaryButton
+import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassWaterBackground
 import com.example.ui.components.NavItem
 import com.example.ui.components.OfflineStatusBanner
@@ -105,8 +116,10 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 private const val TAG_MAIN = "MaxTaskMain"
+private const val FALLBACK_FIRESTORE_DATABASE_ID =
+    "ai-studio-android-maxtask-adaa1981-407d-43dd-ac28-9966703ed916"
 
-private fun safeGetFirestore(context: android.content.Context): FirebaseFirestore {
+private fun safeGetFirestore(context: android.content.Context): FirebaseFirestore? {
     val appContext = context.applicationContext
     try {
         if (FirebaseApp.getApps(appContext).isEmpty()) {
@@ -117,23 +130,29 @@ private fun safeGetFirestore(context: android.content.Context): FirebaseFirestor
     }
     val databaseId = try {
         appContext.getString(R.string.firestore_database_id).trim()
+            .ifBlank { FALLBACK_FIRESTORE_DATABASE_ID }
     } catch (t: Throwable) {
         Log.e(TAG_MAIN, "Failed to read firestore_database_id string resource", t)
-        ""
+        FALLBACK_FIRESTORE_DATABASE_ID
     }
     return try {
         FirebaseFirestore.getInstance(databaseId)
-    } catch (t: Throwable) {
-        Log.e(TAG_MAIN, "FirebaseFirestore.getInstance($databaseId) failed: ${t.message}", t)
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(
-                appContext,
-                "Firestore init warning: ${t.localizedMessage ?: "retrying connection"}",
-                Toast.LENGTH_LONG
-            ).show()
+    } catch (primaryError: Throwable) {
+        Log.e(TAG_MAIN, "FirebaseFirestore.getInstance($databaseId) failed: ${primaryError.message}", primaryError)
+        try {
+            val app = FirebaseApp.getInstance()
+            FirebaseFirestore.getInstance(app, databaseId)
+        } catch (secondaryError: Throwable) {
+            Log.e(TAG_MAIN, "Secondary Firestore init failed for $databaseId", secondaryError)
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(
+                    appContext,
+                    "Firestore startup error: ${secondaryError.localizedMessage ?: primaryError.localizedMessage ?: "unable to initialize database"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            null
         }
-        val app = FirebaseApp.getInstance()
-        FirebaseFirestore.getInstance(app, databaseId)
     }
 }
 
@@ -263,18 +282,82 @@ private fun AuthenticatedMaxTaskShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val isOnline by rememberIsOnline()
     val snackbarHostState = remember { SnackbarHostState() }
+    var firestoreRetryKey by remember { mutableIntStateOf(0) }
+    val firestoreDb = remember(currentUserId, firestoreRetryKey) {
+        safeGetFirestore(context)
+    }
+
+    if (firestoreDb == null) {
+        GlassWaterBackground {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassCard(
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth(),
+                    elevated = true,
+                    accentGlow = ElectricBlue
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Unable to Connect to Vault",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = DeepBlack,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Firebase Firestore could not initialize on this device. Check your network and Firebase configuration, then tap Retry.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DarkGrey,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        GlassPrimaryButton(
+                            text = "Retry Connection",
+                            testTagName = "retry_firestore_button",
+                            onClick = { firestoreRetryKey++ },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        GlassSecondaryButton(
+                            text = "Sign Out",
+                            accentColor = DeepBlack,
+                            testTagName = "recovery_sign_out_button",
+                            onClick = {
+                                signOutUser(
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onSignOutComplete = onSignedOut
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val viewModel: MaxTaskViewModel = viewModel(
-        key = "user_$currentUserId",
+        key = "user_${currentUserId}_$firestoreRetryKey",
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY])
-                val db = safeGetFirestore(app)
                 MaxTaskViewModel(
-                    repository = MaxTaskRepository(db),
+                    repository = MaxTaskRepository(firestoreDb),
                     currentUserId = currentUserId,
                     adManager = adManager
                 )
@@ -529,14 +612,24 @@ private fun AdminFlowContainer(
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
+    val firestoreDb = remember(currentUserId) { safeGetFirestore(context) }
+    if (firestoreDb == null) {
+        LaunchedEffect(Unit) {
+            Toast.makeText(
+                context,
+                "Admin panel unavailable: Firestore failed to initialize.",
+                Toast.LENGTH_LONG
+            ).show()
+            onExit()
+        }
+        return
+    }
     val adminViewModel: AdminViewModel = viewModel(
         key = "admin_$currentUserId",
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY])
-                val db = safeGetFirestore(app)
                 AdminViewModel(
-                    adminRepository = AdminRepository(db),
+                    adminRepository = AdminRepository(firestoreDb),
                     adminUid = currentUserId
                 )
             }

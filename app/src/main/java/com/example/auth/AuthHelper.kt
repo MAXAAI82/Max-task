@@ -56,25 +56,37 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     }
 }
 
+private fun safeCurrentUser(): FirebaseUser? = runCatching { Firebase.auth.currentUser }.getOrNull()
+
 /**
  * Silent auto sign-in for returning authorized Google accounts using a single
  * GetGoogleIdOption per GetCredentialRequest.
  */
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: (FirebaseUser) -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    Firebase.auth.currentUser?.let { existing ->
+    safeCurrentUser()?.let { existing ->
         onAuthSuccess(existing)
         return
     }
+    if (credentialManager == null) {
+        Log.w("Auth", "CredentialManager unavailable during auto sign-in")
+        onUnauthenticated()
+        return
+    }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
-        Log.w("Auth", "default_web_client_id missing during auto sign-in", e)
+        context.getString(R.string.default_web_client_id).trim()
+    } catch (t: Throwable) {
+        Log.w("Auth", "default_web_client_id missing during auto sign-in", t)
+        onUnauthenticated()
+        return
+    }
+    if (clientId.isBlank()) {
+        Log.w("Auth", "default_web_client_id blank during auto sign-in")
         onUnauthenticated()
         return
     }
@@ -85,14 +97,20 @@ fun attemptAutoSignIn(
         return
     }
 
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
+    val request = try {
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(true)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(true)
+            .build()
+        GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+    } catch (t: Throwable) {
+        Log.w("Auth", "Failed to build silent Google ID request: ${t.message}", t)
+        onUnauthenticated()
+        return
+    }
 
     scope.launch {
         try {
@@ -103,7 +121,7 @@ fun attemptAutoSignIn(
                     val result = Firebase.auth
                         .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
                         .await()
-                    result.user ?: Firebase.auth.currentUser
+                    result.user ?: safeCurrentUser()
                 }
                 withContext(Dispatchers.Main.immediate) {
                     if (signedInUser != null) {
@@ -116,7 +134,7 @@ fun attemptAutoSignIn(
                 withContext(Dispatchers.Main.immediate) { onUnauthenticated() }
             }
         } catch (e: CancellationException) {
-            val activeUser = Firebase.auth.currentUser
+            val activeUser = safeCurrentUser()
             if (activeUser != null) {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     onAuthSuccess(activeUser)
@@ -126,9 +144,9 @@ fun attemptAutoSignIn(
         } catch (e: NoCredentialException) {
             Log.d("Auth", "No authorized Google credential for silent sign-in: ${e.message}")
             withContext(Dispatchers.Main.immediate) { onUnauthenticated() }
-        } catch (e: Exception) {
-            Log.w("Auth", "Silent auto sign-in skipped: ${e.message}", e)
-            val activeUser = Firebase.auth.currentUser
+        } catch (t: Throwable) {
+            Log.w("Auth", "Silent auto sign-in skipped: ${t.message}", t)
+            val activeUser = safeCurrentUser()
             withContext(Dispatchers.Main.immediate) {
                 if (activeUser != null) {
                     onAuthSuccess(activeUser)
@@ -146,21 +164,29 @@ fun attemptAutoSignIn(
  */
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: (FirebaseUser) -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: (String?) -> Unit = {}
 ) {
-    Firebase.auth.currentUser?.let { existing ->
+    safeCurrentUser()?.let { existing ->
         onAuthSuccess(existing)
         return
     }
+    if (credentialManager == null) {
+        onAuthError("Google Sign-In is unavailable on this device (Credential Manager initialization failed).")
+        return
+    }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
-        Log.e("Auth", "Missing default_web_client_id", e)
-        onAuthError("Google Sign-In config error: default_web_client_id missing (${e.localizedMessage ?: "check google-services.json"}).")
+        context.getString(R.string.default_web_client_id).trim()
+    } catch (t: Throwable) {
+        Log.e("Auth", "Missing default_web_client_id", t)
+        onAuthError("Google Sign-In config error: default_web_client_id missing (${t.localizedMessage ?: "check google-services.json"}).")
+        return
+    }
+    if (clientId.isBlank()) {
+        onAuthError("Google Sign-In config error: default_web_client_id is empty.")
         return
     }
     val activity = context.findActivity()
@@ -169,10 +195,16 @@ fun onGoogleSignInClicked(
         return
     }
 
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
+    val request = try {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+    } catch (t: Throwable) {
+        Log.e("Auth", "Failed to build Google Sign-In request", t)
+        onAuthError("Google Sign-In setup error (${t.javaClass.simpleName}): ${t.localizedMessage ?: "invalid client ID"}")
+        return
+    }
 
     scope.launch {
         try {
@@ -189,7 +221,7 @@ fun onGoogleSignInClicked(
                     val result = Firebase.auth
                         .signInWithCredential(GoogleAuthProvider.getCredential(idToken, null))
                         .await()
-                    result.user ?: Firebase.auth.currentUser
+                    result.user ?: safeCurrentUser()
                 }
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     if (signedInUser != null) {
@@ -206,7 +238,7 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            val activeUser = Firebase.auth.currentUser
+            val activeUser = safeCurrentUser()
             withContext(Dispatchers.Main.immediate) {
                 if (activeUser != null) {
                     onAuthSuccess(activeUser)
@@ -215,18 +247,18 @@ fun onGoogleSignInClicked(
                 }
             }
         } catch (e: CancellationException) {
-            val activeUser = Firebase.auth.currentUser
+            val activeUser = safeCurrentUser()
             if (activeUser != null) {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     onAuthSuccess(activeUser)
                 }
             }
             throw e
-        } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            val activeUser = Firebase.auth.currentUser
-            val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.toString()
-            val exactMessage = "Google Sign-In failed (${e.javaClass.simpleName}): $detail"
+        } catch (t: Throwable) {
+            Log.e("Auth", "Google Sign-In failed", t)
+            val activeUser = safeCurrentUser()
+            val detail = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t.toString()
+            val exactMessage = "Google Sign-In failed (${t.javaClass.simpleName}): $detail"
             withContext(Dispatchers.Main.immediate) {
                 if (activeUser != null) {
                     onAuthSuccess(activeUser)
@@ -243,18 +275,19 @@ fun onGoogleSignInClicked(
  * before Firebase signOut even when the UI unmounts.
  */
 fun signOutUser(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            } catch (e: Exception) {
-                Log.w("Auth", "Failed to clear credential state: ${e.message}")
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
+            } catch (t: Throwable) {
+                Log.w("Auth", "Failed to clear credential state: ${t.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
+                    .onFailure { Log.w("Auth", "Firebase signOut warning: ${it.message}") }
                 withContext(Dispatchers.Main.immediate) {
                     onSignOutComplete()
                 }

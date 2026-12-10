@@ -133,6 +133,7 @@ fun GlassWaterBackground(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
 
             // 1. Clean Pure White -> Soft White vertical studio base
             drawRect(
@@ -744,7 +745,9 @@ fun rememberIsOnline(): State<Boolean> {
     val context = LocalContext.current
     val isOnlineState = remember { mutableStateOf(checkCurrentOnline(context)) }
     DisposableEffect(context) {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cm = runCatching {
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 isOnlineState.value = true
@@ -754,19 +757,25 @@ fun rememberIsOnline(): State<Boolean> {
                 isOnlineState.value = checkCurrentOnline(context)
             }
         }
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        try {
-            cm.registerNetworkCallback(request, callback)
-        } catch (_: Exception) {
+        if (cm != null) {
+            try {
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(request, callback)
+            } catch (_: Throwable) {
+                isOnlineState.value = true
+            }
+        } else {
             isOnlineState.value = true
         }
         onDispose {
-            try {
-                cm.unregisterNetworkCallback(callback)
-            } catch (_: Exception) {
-                // ignore
+            if (cm != null) {
+                try {
+                    cm.unregisterNetworkCallback(callback)
+                } catch (_: Throwable) {
+                    // ignore
+                }
             }
         }
     }
@@ -775,11 +784,12 @@ fun rememberIsOnline(): State<Boolean> {
 
 private fun checkCurrentOnline(context: Context): Boolean {
     return try {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
         val active = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(active) ?: return false
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         true
     }
 }

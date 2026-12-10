@@ -161,31 +161,38 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var isLoading by remember { mutableStateOf(false) }
     var isAutoChecking by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        val existingUser = Firebase.auth.currentUser
+        val existingUser = runCatching { Firebase.auth.currentUser }.getOrNull()
         if (existingUser != null) {
             isAutoChecking = false
             onAuthSuccess(existingUser)
             return@LaunchedEffect
         }
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { user ->
-                isAutoChecking = false
-                onAuthSuccess(user)
-            },
-            onUnauthenticated = {
-                isAutoChecking = false
-            },
-            scope = scope
-        )
+        try {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { user ->
+                    isAutoChecking = false
+                    onAuthSuccess(user)
+                },
+                onUnauthenticated = {
+                    isAutoChecking = false
+                },
+                scope = scope
+            )
+        } catch (t: Throwable) {
+            isAutoChecking = false
+            errorMessage = "Session check warning: ${t.localizedMessage ?: t.javaClass.simpleName}"
+        }
         // Safety fallback so silent check never leaves the button disabled
         delay(3500)
         if (isAutoChecking) {

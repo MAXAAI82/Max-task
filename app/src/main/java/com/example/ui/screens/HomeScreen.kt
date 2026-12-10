@@ -202,7 +202,7 @@ fun HomeScreen(
                         )
                         Text(
                             text = profile?.displayName?.ifBlank { null }
-                                ?: Firebase.auth.currentUser?.displayName?.ifBlank { null }
+                                ?: runCatching { Firebase.auth.currentUser?.displayName }.getOrNull()?.ifBlank { null }
                                 ?: "Welcome back",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = ElectricBlue,
