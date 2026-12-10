@@ -162,16 +162,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Safe startup initialization so Firebase or AdMob issues never crash app launch
+        // Safe startup initialization so Firebase is always initialized before setContent
         try {
-            if (FirebaseApp.getApps(this).isEmpty()) {
+            val initializedApp = if (FirebaseApp.getApps(this).isEmpty()) {
                 FirebaseApp.initializeApp(this)
+            } else {
+                FirebaseApp.getInstance()
+            }
+            if (initializedApp == null && FirebaseApp.getApps(this).isEmpty()) {
+                Log.e(
+                    TAG_MAIN,
+                    "FirebaseApp.initializeApp(this) returned null — google-services.json resources are missing from this APK."
+                )
+                Toast.makeText(
+                    this,
+                    "Firebase not initialized: ensure app/google-services.json is present when building the APK.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         } catch (t: Throwable) {
             Log.e(TAG_MAIN, "FirebaseApp.initializeApp failed on startup", t)
             Toast.makeText(
                 this,
-                "Firebase startup warning: ${t.localizedMessage ?: "check google-services.json"}",
+                "Firebase startup warning: ${t.localizedMessage ?: "check app/google-services.json"}",
                 Toast.LENGTH_LONG
             ).show()
         }

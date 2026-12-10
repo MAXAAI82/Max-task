@@ -218,6 +218,7 @@ fun AuthScreen(
         isEmailLoading = true
         if (isSignUpMode) {
             onEmailSignUpClicked(
+                context = context,
                 displayName = fullName,
                 email = email,
                 password = password,
@@ -235,6 +236,7 @@ fun AuthScreen(
             )
         } else {
             onEmailSignInClicked(
+                context = context,
                 email = email,
                 password = password,
                 onAuthSuccess = { user ->

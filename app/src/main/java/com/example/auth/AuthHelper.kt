@@ -19,6 +19,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -61,6 +62,20 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 private fun safeCurrentUser(): FirebaseUser? = runCatching { Firebase.auth.currentUser }.getOrNull()
+
+private fun ensureFirebaseInitialized(context: Context): Boolean {
+    val appContext = context.applicationContext
+    return try {
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+            true
+        } else {
+            FirebaseApp.initializeApp(appContext) != null || FirebaseApp.getApps(appContext).isNotEmpty()
+        }
+    } catch (t: Throwable) {
+        Log.e("Auth", "FirebaseApp.initializeApp failed", t)
+        false
+    }
+}
 
 private fun buildFullAccountPickerRequest(clientId: String): GetCredentialRequest {
     val googleIdOption = GetGoogleIdOption.Builder()
@@ -189,6 +204,10 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: (String?) -> Unit = {}
 ) {
+    if (!ensureFirebaseInitialized(context)) {
+        onAuthError("Firebase is not initialized in this APK. Ensure app/google-services.json is committed before building.")
+        return
+    }
     safeCurrentUser()?.let { existing ->
         onAuthSuccess(existing)
         return
@@ -298,12 +317,17 @@ fun onGoogleSignInClicked(
  * Signs in an existing user using Firebase Email & Password authentication.
  */
 fun onEmailSignInClicked(
+    context: Context,
     email: String,
     password: String,
     onAuthSuccess: (FirebaseUser) -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope
 ) {
+    if (!ensureFirebaseInitialized(context)) {
+        onAuthError("Firebase is not initialized in this APK. Ensure app/google-services.json is committed before building.")
+        return
+    }
     val cleanEmail = email.trim()
     if (cleanEmail.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
         onAuthError("Please enter a valid email address.")
@@ -353,6 +377,7 @@ fun onEmailSignInClicked(
  * and optionally sets the user's display name before navigating immediately.
  */
 fun onEmailSignUpClicked(
+    context: Context,
     displayName: String,
     email: String,
     password: String,
@@ -361,6 +386,10 @@ fun onEmailSignUpClicked(
     onAuthError: (String) -> Unit,
     scope: CoroutineScope
 ) {
+    if (!ensureFirebaseInitialized(context)) {
+        onAuthError("Firebase is not initialized in this APK. Ensure app/google-services.json is committed before building.")
+        return
+    }
     val cleanName = displayName.trim()
     val cleanEmail = email.trim()
     if (cleanEmail.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
