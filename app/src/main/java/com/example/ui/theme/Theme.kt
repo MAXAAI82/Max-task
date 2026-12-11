@@ -18,18 +18,26 @@ import androidx.compose.ui.unit.dp
 data class MaxTaskColors(
     val isDark: Boolean,
     val canvasTop: Color,
+    val canvasMid: Color,
     val canvasBottom: Color,
     val cardSurface: Color,
     val cardElevated: Color,
     val inputSurface: Color,
     val subtleSurface: Color,
+    val iconContainer: Color,
     val border: Color,
     val borderStrong: Color,
     val divider: Color,
     val accent: Color,
     val accentSecondary: Color,
+    val accentGlowStart: Color,
+    val accentGlowEnd: Color,
+    val onAccentButton: Color,
     val accentTint: Color,
     val accentBorder: Color,
+    val badgeFill: Color,
+    val badgeBorder: Color,
+    val badgeText: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
@@ -47,49 +55,65 @@ data class MaxTaskColors(
 
 private val DarkExtraColors = MaxTaskColors(
     isDark = true,
-    canvasTop = OledBlack,
-    canvasBottom = DarkCanvas,
-    cardSurface = DarkCardSurface,
-    cardElevated = DarkCardElevated,
-    inputSurface = DarkInputSurface,
-    subtleSurface = DarkSubtleSurface,
-    border = DarkBorder,
-    borderStrong = DarkBorderStrong,
-    divider = DarkBorder,
-    accent = TelegramBlue,
-    accentSecondary = RoyalBlue,
-    accentTint = Color(0x242AABEE),
-    accentBorder = Color(0x5C2AABEE),
-    textPrimary = DarkTextPrimary,
-    textSecondary = DarkTextSecondary,
-    textMuted = DarkTextMuted,
-    pillBarBg = DarkPillBar,
-    pillBarBorder = DarkBorderStrong,
-    statusPositiveFg = Color(0xFF4ADE80),
-    statusPositiveBg = Color(0x1F22C55E),
-    statusWarningFg = Color(0xFFFBBF24),
-    statusWarningBg = Color(0x1FF59E0B),
-    statusNegativeFg = Color(0xFFF87171),
-    statusNegativeBg = Color(0x24EF4444),
-    statusNeutralFg = DarkTextSecondary,
-    statusNeutralBg = DarkSubtleSurface
+    canvasTop = NavyBgTop,
+    canvasMid = NavyBgMid,
+    canvasBottom = NavyBgBottom,
+    cardSurface = NavyCardSurface,
+    cardElevated = NavyCardElevated,
+    inputSurface = NavyInputSurface,
+    subtleSurface = NavySubtleSurface,
+    iconContainer = CyanIconContainer,
+    border = CyanBorderSubtle,
+    borderStrong = CyanBorderStrong,
+    divider = CyanBorderSubtle,
+    accent = CyanHighlight,
+    accentSecondary = CyanGlowEnd,
+    accentGlowStart = CyanGlowStart,
+    accentGlowEnd = CyanGlowEnd,
+    onAccentButton = DeepNavyInk,
+    accentTint = CyanBadgeFill,
+    accentBorder = CyanBadgeBorder.copy(alpha = 0.55f),
+    badgeFill = CyanBadgeFill,
+    badgeBorder = CyanBadgeBorder,
+    badgeText = CyanBadgeText,
+    textPrimary = PureWhite,
+    textSecondary = CoolGreySubtitle,
+    textMuted = CoolGreyMuted,
+    pillBarBg = NavBarNavy,
+    pillBarBorder = NavBarBorder,
+    statusPositiveFg = EmeraldVerified,
+    statusPositiveBg = Color(0x1F2EE59D),
+    statusWarningFg = AmberPending,
+    statusWarningBg = Color(0x22FBBF24),
+    statusNegativeFg = RoseAlert,
+    statusNegativeBg = Color(0x24FF5C72),
+    statusNeutralFg = CoolGreySubtitle,
+    statusNeutralBg = NavySubtleSurface
 )
 
 private val LightExtraColors = MaxTaskColors(
     isDark = false,
     canvasTop = SoftWhite,
+    canvasMid = Color(0xFFF0F5FA),
     canvasBottom = Color(0xFFEDF2F8),
     cardSurface = PureWhite,
     cardElevated = PureWhite,
     inputSurface = Color(0xFFF1F5F9),
     subtleSurface = SurfaceGrey,
+    iconContainer = Color(0xFFE0F4FC),
     border = BorderGrey,
     borderStrong = BorderGreyStrong,
     divider = BorderGrey,
-    accent = TelegramBlue,
-    accentSecondary = RoyalBlue,
-    accentTint = Color(0x1A2AABEE),
-    accentBorder = Color(0x4D2AABEE),
+    accent = DeepBlue,
+    accentSecondary = CyanGlowEnd,
+    accentGlowStart = CyanGlowStart,
+    accentGlowEnd = CyanGlowEnd,
+    onAccentButton = DeepNavyInk,
+    accentTint = Color(0x1A1CB5E0),
+    accentBorder = Color(0x4D1CB5E0),
+    badgeFill = Color(0xFFE6F7FD),
+    badgeBorder = CyanGlowEnd,
+    badgeText = DeepBlue,
     textPrimary = DeepBlack,
     textSecondary = DarkGrey,
     textMuted = Color(0xFF7B879B),
@@ -108,44 +132,44 @@ private val LightExtraColors = MaxTaskColors(
 val LocalMaxTaskColors = staticCompositionLocalOf { DarkExtraColors }
 
 private val MaxTaskDarkScheme = darkColorScheme(
-    primary = TelegramBlue,
-    onPrimary = PureWhite,
-    primaryContainer = Color(0x262AABEE),
-    onPrimaryContainer = SkyBlueSoft,
-    secondary = RoyalBlue,
-    onSecondary = PureWhite,
-    secondaryContainer = DarkSubtleSurface,
-    onSecondaryContainer = DarkTextPrimary,
-    tertiary = SkyBlueSoft,
-    onTertiary = OledBlack,
-    tertiaryContainer = DarkCardElevated,
-    onTertiaryContainer = SkyBlueSoft,
-    background = OledBlack,
-    onBackground = DarkTextPrimary,
-    surface = DarkCardSurface,
-    onSurface = DarkTextPrimary,
-    surfaceVariant = DarkSubtleSurface,
-    onSurfaceVariant = DarkTextSecondary,
-    outline = DarkBorder,
-    outlineVariant = DarkBorderStrong,
+    primary = CyanHighlight,
+    onPrimary = DeepNavyInk,
+    primaryContainer = CyanBadgeFill,
+    onPrimaryContainer = CyanBadgeText,
+    secondary = CyanGlowEnd,
+    onSecondary = DeepNavyInk,
+    secondaryContainer = NavySubtleSurface,
+    onSecondaryContainer = PureWhite,
+    tertiary = CyanGlowStart,
+    onTertiary = DeepNavyInk,
+    tertiaryContainer = NavyCardElevated,
+    onTertiaryContainer = CyanBadgeText,
+    background = NavyBgTop,
+    onBackground = PureWhite,
+    surface = NavyCardSurface,
+    onSurface = PureWhite,
+    surfaceVariant = NavySubtleSurface,
+    onSurfaceVariant = CoolGreySubtitle,
+    outline = CyanBorderSubtle,
+    outlineVariant = CyanBorderStrong,
     error = RoseAlert,
     onError = PureWhite,
-    errorContainer = Color(0x26EF4444),
-    onErrorContainer = Color(0xFFFCA5A5)
+    errorContainer = Color(0x26FF5C72),
+    onErrorContainer = Color(0xFFFFB4BE)
 )
 
 private val MaxTaskLightScheme = lightColorScheme(
-    primary = TelegramBlue,
+    primary = DeepBlue,
     onPrimary = PureWhite,
-    primaryContainer = Color(0x1F2AABEE),
+    primaryContainer = Color(0x1F1CB5E0),
     onPrimaryContainer = DeepBlue,
-    secondary = RoyalBlue,
+    secondary = CyanGlowEnd,
     onSecondary = PureWhite,
     secondaryContainer = SurfaceGrey,
     onSecondaryContainer = DeepBlack,
-    tertiary = RoyalBlue,
+    tertiary = CyanGlowEnd,
     onTertiary = PureWhite,
-    tertiaryContainer = Color(0x1F3B82F6),
+    tertiaryContainer = Color(0x1F36E2FF),
     onTertiaryContainer = DeepBlue,
     background = SoftWhite,
     onBackground = DeepBlack,
@@ -162,10 +186,10 @@ private val MaxTaskLightScheme = lightColorScheme(
 )
 
 val MaxTaskShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 object MaxTaskTheme {
@@ -180,17 +204,15 @@ object ThemePreferenceStore {
     private const val KEY_DARK_MODE = "dark_mode_enabled"
 
     fun isDarkModeEnabled(context: Context): Boolean {
-        return runCatching {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_DARK_MODE, true) // Default sleek Telegram OLED Dark Mode
-        }.getOrDefault(true)
+        // Official MAX TASK visual identity uses the deep dark-navy theme across all user screens
+        return true
     }
 
     fun setDarkModeEnabled(context: Context, enabled: Boolean) {
         runCatching {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .putBoolean(KEY_DARK_MODE, enabled)
+                .putBoolean(KEY_DARK_MODE, true)
                 .apply()
         }
     }
