@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Cyan Gradient Rounded Square Background -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:type="linear"
+                android:angle="315"
+                android:startColor="#42E8FF"
+                android:endColor="#1B9CE5" />
+            <size
+                android:width="108dp"
+                android:height="108dp" />
+        </shape>
+    </item>
+
+    <!-- Bold Dark-Navy "M" Letter -->
+    <item>
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <path
+                android:fillColor="#071724"
+                android:pathData="M31,73V35h9.2l13.8,22.5L67.8,35H77v38h-8.5V48.5L56.4,68.2h-4.8L39.5,48.5V73H31z" />
+        </vector>
+    </item>
+</layer-list>
