@@ -89,6 +89,7 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassWaterBackground
+import com.example.ui.components.MaxTaskTopHeaderBar
 import com.example.ui.components.NavItem
 import com.example.ui.components.OfflineStatusBanner
 import com.example.ui.components.rememberIsOnline
@@ -98,12 +99,12 @@ import com.example.ui.screens.AdsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.GlassSplashScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.NotificationsDialog
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.WalletScreen
+import com.example.ui.theme.CyanHighlight
 import com.example.ui.theme.MaxTaskTheme
-import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SkyBlueSoft
 import com.example.ui.theme.TelegramBlue
 import com.example.ui.theme.ThemePreferenceStore
 import com.example.viewmodel.AdminSessionState
@@ -212,21 +213,15 @@ class MainActivity : ComponentActivity() {
         // Unity Ads SDK initializes once lazily via UnityAdsManager using the Game ID and
         // Test Mode configured in Firestore (/app_settings/global, default Game ID 800523393).
 
-        val initialDarkMode = ThemePreferenceStore.isDarkModeEnabled(this)
-        applyEdgeToEdgeStyle(initialDarkMode)
+        applyEdgeToEdgeStyle(true)
 
         setContent {
-            var isDarkMode by rememberSaveable { mutableStateOf(initialDarkMode) }
-            LaunchedEffect(isDarkMode) {
-                applyEdgeToEdgeStyle(isDarkMode)
-            }
-            MaxTaskTheme(darkTheme = isDarkMode) {
+            MaxTaskTheme(darkTheme = true) {
                 MaxTaskAppRoot(
                     adManager = adManager,
-                    isDarkMode = isDarkMode,
-                    onToggleDarkMode = { enabled ->
-                        isDarkMode = enabled
-                        ThemePreferenceStore.setDarkModeEnabled(applicationContext, enabled)
+                    isDarkMode = true,
+                    onToggleDarkMode = {
+                        ThemePreferenceStore.setDarkModeEnabled(applicationContext, true)
                     }
                 )
             }
@@ -409,6 +404,9 @@ private fun AuthenticatedMaxTaskShell(
 
     var selectedTab by rememberSaveable { mutableStateOf("home") }
     var showAdminFlow by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var logoTapCount by remember { mutableIntStateOf(0) }
+    var lastLogoTapMs by remember { mutableStateOf(0L) }
 
     // Android back button returns from secondary tabs to Home cleanly
     BackHandler(enabled = selectedTab != "home" && !showAdminFlow) {
@@ -532,6 +530,10 @@ private fun AuthenticatedMaxTaskShell(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
+                    val unreadNotifications = remember(notifications) {
+                        notifications.count { !it.read }
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -539,6 +541,24 @@ private fun AuthenticatedMaxTaskShell(
                             .widthIn(max = 760.dp)
                             .align(Alignment.TopCenter)
                     ) {
+                        MaxTaskTopHeaderBar(
+                            coinBalance = profile?.availableBalance ?: 0L,
+                            unreadNotifications = unreadNotifications,
+                            onNotificationsClick = { showNotificationsDialog = true },
+                            onBalanceClick = { selectedTab = "wallet" },
+                            onLogoTap = {
+                                val now = System.currentTimeMillis()
+                                logoTapCount = if (now - lastLogoTapMs <= 2200L) logoTapCount + 1 else 1
+                                lastLogoTapMs = now
+                                if (logoTapCount in 5..6) {
+                                    viewModel.showMessage("${7 - logoTapCount} more tap(s) to open Admin Vault")
+                                } else if (logoTapCount >= 7) {
+                                    logoTapCount = 0
+                                    showAdminFlow = true
+                                }
+                            }
+                        )
+
                         AnimatedVisibility(visible = !isOnline, enter = fadeIn(), exit = fadeOut()) {
                             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                                 OfflineStatusBanner(isOnline = isOnline)
@@ -649,7 +669,7 @@ private fun AuthenticatedMaxTaskShell(
                             snackbarData = data,
                             containerColor = colors.cardElevated,
                             contentColor = colors.textPrimary,
-                            actionColor = SkyBlueSoft,
+                            actionColor = CyanHighlight,
                             shape = RoundedCornerShape(16.dp)
                         )
                     }
@@ -660,6 +680,14 @@ private fun AuthenticatedMaxTaskShell(
                             selectedId = selectedTab,
                             onSelect = { selectedTab = it },
                             modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+
+                    if (showNotificationsDialog) {
+                        NotificationsDialog(
+                            notifications = notifications,
+                            onDismiss = { showNotificationsDialog = false },
+                            onMarkRead = viewModel::markNotificationRead
                         )
                     }
                 }
