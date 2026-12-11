@@ -59,11 +59,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -75,19 +77,29 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.CyanBadgeBorder
+import com.example.ui.theme.CyanBadgeFill
+import com.example.ui.theme.CyanBadgeText
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
+import com.example.ui.theme.CyanIconContainer
 import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.DeepNavyInk
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.NavBarBorder
+import com.example.ui.theme.NavBarNavy
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlueSoft
 import com.example.ui.theme.TelegramBlue
 
 /**
- * Ultra-fast zero-lag Telegram-inspired OLED Dark / Crisp Light canvas background.
- * Uses a single static GPU drawBehind pass with subtle electric-blue ambient glow
- * instead of continuous per-frame animations for rock-solid 120fps scrolling.
+ * Official MAX TASK deep dark-navy vertical gradient canvas:
+ * #07131C (top) -> #0C1E2B (middle) -> #081620 (bottom)
+ * with subtle cyan atmospheric glow for crisp 120fps GPU rendering.
  */
 @Composable
 fun GlassWaterBackground(
@@ -101,37 +113,39 @@ fun GlassWaterBackground(
             .drawBehind {
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(colors.canvasTop, colors.canvasBottom)
+                        0.0f to colors.canvasTop,
+                        0.5f to colors.canvasMid,
+                        1.0f to colors.canvasBottom
                     )
                 )
                 val w = size.width
                 val h = size.height
-                if (w > 1f && h > 1f) {
-                    val topGlowCenter = Offset(w * 0.85f, h * 0.08f)
+                if (w > 1f && h > 1f && colors.isDark) {
+                    val topCenterGlow = Offset(w * 0.5f, h * 0.06f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                colors.accent.copy(alpha = if (colors.isDark) 0.11f else 0.08f),
+                                CyanGlowStart.copy(alpha = 0.11f),
                                 Color.Transparent
                             ),
-                            center = topGlowCenter,
+                            center = topCenterGlow,
+                            radius = w * 0.80f
+                        ),
+                        center = topCenterGlow,
+                        radius = w * 0.80f
+                    )
+                    val lowerGlow = Offset(w * 0.85f, h * 0.78f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                CyanGlowEnd.copy(alpha = 0.07f),
+                                Color.Transparent
+                            ),
+                            center = lowerGlow,
                             radius = w * 0.65f
                         ),
-                        center = topGlowCenter,
+                        center = lowerGlow,
                         radius = w * 0.65f
-                    )
-                    val lowerGlowCenter = Offset(w * 0.12f, h * 0.78f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colors.accentSecondary.copy(alpha = if (colors.isDark) 0.07f else 0.05f),
-                                Color.Transparent
-                            ),
-                            center = lowerGlowCenter,
-                            radius = w * 0.55f
-                        ),
-                        center = lowerGlowCenter,
-                        radius = w * 0.55f
                     )
                 }
             },
@@ -140,13 +154,13 @@ fun GlassWaterBackground(
 }
 
 /**
- * Hardware-accelerated Telegram-style elevated surface card with crisp 1.dp BorderStroke
- * and zero heavy software shadows for 120fps list scrolling.
+ * Dark slate-navy surface card (#102332) with 18.dp rounded corners and subtle 1.dp
+ * translucent cyan border (#1E3D52).
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 18.dp,
     elevated: Boolean = false,
     accentGlow: Color = BorderGrey,
     contentPadding: PaddingValues = PaddingValues(16.dp),
@@ -155,13 +169,18 @@ fun GlassCard(
 ) {
     val colors = MaxTaskTheme.colors
     val shape = RoundedCornerShape(cornerRadius)
-    val isBlueAccent = accentGlow == ElectricBlue || accentGlow == TelegramBlue ||
-        accentGlow == RoyalBlue || accentGlow == SkyBlueSoft
-    val isAlertAccent = accentGlow == DeepBlack && !colors.isDark ||
+    val isCyanAccent = accentGlow == ElectricBlue || accentGlow == TelegramBlue ||
+        accentGlow == RoyalBlue || accentGlow == SkyBlueSoft ||
+        accentGlow == CyanHighlight || accentGlow == CyanGlowStart || accentGlow == CyanBadgeBorder
+    val isAlertAccent = (accentGlow == DeepBlack && !colors.isDark) ||
         accentGlow == colors.statusNegativeFg
+    val isWarningAccent = accentGlow == colors.statusWarningFg
+    val isPositiveAccent = accentGlow == colors.statusPositiveFg
     val borderColor = when {
-        isBlueAccent -> colors.accentBorder
         isAlertAccent -> colors.statusNegativeFg.copy(alpha = 0.55f)
+        isWarningAccent -> colors.statusWarningFg.copy(alpha = 0.55f)
+        isPositiveAccent -> colors.statusPositiveFg.copy(alpha = 0.50f)
+        isCyanAccent -> if (colors.isDark) CyanBadgeBorder.copy(alpha = 0.52f) else colors.accentBorder
         elevated -> colors.borderStrong
         else -> colors.border
     }
@@ -196,8 +215,9 @@ fun GlassCard(
 }
 
 /**
- * Telegram-inspired primary pill/rounded button with electric blue -> royal blue gradient
- * and hardware-accelerated compositing (no heavy drop shadows).
+ * Official MAX TASK Primary Accent Button:
+ * Bright cyan-to-sky-blue horizontal gradient (#36E2FF -> #1CB5E0),
+ * bold dark-navy (#06141E) text & icons, pill or 16.dp rounded corners, and soft cyan glow.
  */
 @Composable
 fun GlassPrimaryButton(
@@ -208,80 +228,112 @@ fun GlassPrimaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
     testTagName: String = "glass_primary_button",
-    gradientColors: List<Color> = listOf(TelegramBlue, RoyalBlue),
+    gradientColors: List<Color> = listOf(CyanGlowStart, CyanGlowEnd),
     pillShape: Boolean = false
 ) {
     val colors = MaxTaskTheme.colors
-    val shape = if (pillShape) RoundedCornerShape(50) else RoundedCornerShape(14.dp)
+    val cornerDp = if (pillShape) 26.dp else 16.dp
+    val shape = if (pillShape) RoundedCornerShape(50) else RoundedCornerShape(16.dp)
     val isInteractive = enabled && !loading
-    Button(
-        onClick = onClick,
-        enabled = isInteractive,
-        shape = shape,
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent,
-            contentColor = PureWhite,
-            disabledContentColor = colors.textMuted
-        ),
+    val isBrightGradient = (gradientColors.firstOrNull()?.luminance() ?: 0.5f) > 0.42f
+    val activeContentColor = if (isBrightGradient) DeepNavyInk else PureWhite
+
+    Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .height(50.dp)
-            .graphicsLayer {
-                this.shape = shape
-                clip = true
-            }
-            .testTag(testTagName)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    brush = Brush.horizontalGradient(
-                        colors = if (isInteractive) {
-                            gradientColors
-                        } else {
-                            listOf(colors.subtleSurface, colors.border)
-                        }
-                    ),
-                    shape = shape
-                )
-                .border(
-                    width = 1.dp,
-                    color = if (isInteractive) SkyBlueSoft.copy(alpha = 0.35f) else colors.border,
-                    shape = shape
-                )
-                .padding(horizontal = 18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = PureWhite,
-                    strokeWidth = 2.4.dp
-                )
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (isInteractive) PureWhite else colors.textMuted,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (isInteractive) PureWhite else colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            .drawBehind {
+                if (isInteractive && isBrightGradient) {
+                    val glowPad = 4.dp.toPx()
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                CyanGlowStart.copy(alpha = 0.30f),
+                                CyanGlowEnd.copy(alpha = 0.24f)
+                            )
+                        ),
+                        topLeft = Offset(-glowPad / 2f, 2.dp.toPx()),
+                        size = size.copy(
+                            width = size.width + glowPad,
+                            height = size.height + glowPad
+                        ),
+                        cornerRadius = CornerRadius(cornerDp.toPx() + 4.dp.toPx())
                     )
+                }
+            }
+    ) {
+        Button(
+            onClick = onClick,
+            enabled = isInteractive,
+            shape = shape,
+            contentPadding = PaddingValues(0.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+                contentColor = activeContentColor,
+                disabledContentColor = colors.textMuted
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .height(50.dp)
+                .graphicsLayer {
+                    this.shape = shape
+                    clip = true
+                }
+                .testTag(testTagName)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.horizontalGradient(
+                            colors = if (isInteractive) {
+                                gradientColors
+                            } else {
+                                listOf(colors.subtleSurface, colors.border)
+                            }
+                        ),
+                        shape = shape
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isInteractive) {
+                            if (isBrightGradient) PureWhite.copy(alpha = 0.35f) else colors.accentBorder
+                        } else {
+                            colors.border
+                        },
+                        shape = shape
+                    )
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = activeContentColor,
+                        strokeWidth = 2.4.dp
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (icon != null) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isInteractive) activeContentColor else colors.textMuted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (isInteractive) activeContentColor else colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -295,18 +347,28 @@ fun GlassSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    accentColor: Color = TelegramBlue,
+    accentColor: Color = CyanBadgeText,
     testTagName: String = "glass_secondary_button"
 ) {
     val colors = MaxTaskTheme.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val isNeutralAccent = accentColor == DeepBlack || accentColor == colors.textPrimary
-    val containerFill = if (isNeutralAccent) colors.subtleSurface else colors.accentTint
-    val borderStrokeColor = if (isNeutralAccent) colors.borderStrong else colors.accentBorder
+    val isDangerAccent = accentColor == colors.statusNegativeFg
+    val containerFill = when {
+        isDangerAccent -> colors.statusNegativeBg
+        isNeutralAccent -> colors.subtleSurface
+        else -> colors.badgeFill
+    }
+    val borderStrokeColor = when {
+        isDangerAccent -> colors.statusNegativeFg.copy(alpha = 0.45f)
+        isNeutralAccent -> colors.borderStrong
+        else -> colors.badgeBorder.copy(alpha = 0.7f)
+    }
     val fgColor = when {
         !enabled -> colors.textMuted
+        isDangerAccent -> colors.statusNegativeFg
         isNeutralAccent -> colors.textPrimary
-        else -> accentColor
+        else -> if (colors.isDark) CyanBadgeText else accentColor
     }
 
     Surface(
@@ -346,8 +408,7 @@ fun GlassSecondaryButton(
 }
 
 /**
- * Telegram-style pill search bar (`RoundedCornerShape(50)`) for instant filtering on
- * TasksScreen and WalletScreen.
+ * Sleek pill search bar (`RoundedCornerShape(50)`) in dark-navy input tone with subtle cyan border.
  */
 @Composable
 fun TelegramSearchBar(
@@ -377,7 +438,7 @@ fun TelegramSearchBar(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = "Search",
-                tint = colors.textSecondary,
+                tint = colors.accent,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(10.dp))
@@ -433,15 +494,15 @@ fun GlassStatusPill(
     val colors = MaxTaskTheme.colors
     val (fg, bg, border) = when (statusType.uppercase()) {
         "APPROVED", "CREDITED", "VERIFIED", "PAID", "CREDIT" ->
-            Triple(colors.statusPositiveFg, colors.statusPositiveBg, colors.statusPositiveFg.copy(alpha = 0.35f))
+            Triple(colors.statusPositiveFg, colors.statusPositiveBg, colors.statusPositiveFg.copy(alpha = 0.45f))
         "ACTIVE", "DAILY", "SOCIAL", "PROCESSING" ->
-            Triple(colors.accent, colors.accentTint, colors.accentBorder)
+            Triple(colors.badgeText, colors.badgeFill, colors.badgeBorder)
         "REJECTED", "BLOCKED", "DEBIT", "DISABLED", "EXPIRED", "DEPLETED" ->
-            Triple(colors.statusNegativeFg, colors.statusNegativeBg, colors.statusNegativeFg.copy(alpha = 0.35f))
+            Triple(colors.statusNegativeFg, colors.statusNegativeBg, colors.statusNegativeFg.copy(alpha = 0.45f))
         "PENDING", "PENDING_VERIFICATION", "FEATURED", "SPECIAL" ->
-            Triple(colors.statusWarningFg, colors.statusWarningBg, colors.statusWarningFg.copy(alpha = 0.35f))
+            Triple(colors.statusWarningFg, colors.statusWarningBg, colors.statusWarningFg.copy(alpha = 0.45f))
         else ->
-            Triple(colors.accent, colors.accentTint, colors.accentBorder)
+            Triple(colors.badgeText, colors.badgeFill, colors.badgeBorder)
     }
 
     Box(
@@ -484,7 +545,7 @@ fun GlassTextField(
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = colors.accent,
-            unfocusedBorderColor = colors.borderStrong,
+            unfocusedBorderColor = colors.border,
             focusedContainerColor = colors.inputSurface,
             unfocusedContainerColor = colors.inputSurface,
             focusedTextColor = colors.textPrimary,
@@ -556,21 +617,12 @@ fun GlassEmptyState(
                 .padding(vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(colors.accentTint)
-                    .border(1.dp, colors.accentBorder, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = colors.accent,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
+            CyanFeatureIconBadge(
+                icon = icon,
+                contentDescription = title,
+                size = 54.dp,
+                iconSize = 26.dp
+            )
             Spacer(Modifier.height(12.dp))
             Text(
                 text = title,
@@ -618,7 +670,8 @@ fun GlassLoadingView(
 }
 
 /**
- * Smooth 120fps tabular coin counter using AnimatedContent number roll.
+ * Smooth 120fps tabular coin counter using AnimatedContent number roll
+ * highlighted in bright cyan (#32D4FF) by default.
  */
 @Composable
 fun CoinValueText(
@@ -629,7 +682,7 @@ fun CoinValueText(
     fontSizeSp: Int = 28,
     color: Color = Color.Unspecified
 ) {
-    val resolvedColor = if (color == Color.Unspecified) MaxTaskTheme.colors.textPrimary else color
+    val resolvedColor = if (color == Color.Unspecified) MaxTaskTheme.colors.accent else color
     AnimatedContent(
         targetState = coins,
         transitionSpec = {
@@ -649,7 +702,7 @@ fun CoinValueText(
         Text(
             text = "$prefix${"%,d".format(animatedCoins)}$suffix",
             fontFamily = MonoFontFamily,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             fontSize = fontSizeSp.sp,
             color = resolvedColor,
             maxLines = 1,
@@ -754,9 +807,8 @@ data class NavItem(
 )
 
 /**
- * Exact Telegram-style floating translucent pill navigation bar (`RoundedCornerShape(50)`),
- * subtle border, compact icons + clean labels, `#2AABEE` active pill highlight, and
- * mandatory `navigationBarsPadding()` to prevent bottom clipping on any Android device.
+ * Sleek dark-navy Bottom Navigation Bar (#091824) with crisp 1.dp top border (#1A3548),
+ * glowing cyan active indicator, and mandatory navigationBarsPadding() for zero overlap.
  */
 @Composable
 fun GlassBottomNavigationBar(
@@ -766,65 +818,92 @@ fun GlassBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val colors = MaxTaskTheme.colors
-    val pillShape = RoundedCornerShape(50)
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .background(NavBarNavy)
     ) {
-        Surface(
-            shape = pillShape,
-            color = colors.pillBarBg,
-            border = BorderStroke(1.dp, colors.pillBarBorder),
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    shape = pillShape
-                    clip = true
-                }
+                .height(1.dp)
+                .background(NavBarBorder)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { item ->
-                    val selected = item.id == selectedId
-                    val itemPillShape = RoundedCornerShape(50)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(itemPillShape)
-                            .background(if (selected) colors.accentTint else Color.Transparent)
-                            .clickable { onSelect(item.id) }
-                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                            .testTag("nav_tab_${item.id}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = if (selected) colors.accent else colors.textSecondary,
-                            modifier = Modifier.size(21.dp)
+            items.forEach { item ->
+                val selected = item.id == selectedId
+                val itemPillShape = RoundedCornerShape(14.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .drawBehind {
+                            if (selected) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            CyanGlowStart.copy(alpha = 0.24f),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(size.width / 2f, size.height * 0.4f),
+                                        radius = size.maxDimension * 0.7f
+                                    ),
+                                    center = Offset(size.width / 2f, size.height * 0.4f),
+                                    radius = size.maxDimension * 0.7f
+                                )
+                            }
+                        }
+                        .clip(itemPillShape)
+                        .background(if (selected) CyanBadgeFill else Color.Transparent)
+                        .border(
+                            width = if (selected) 1.dp else 0.dp,
+                            color = if (selected) CyanBadgeBorder.copy(alpha = 0.7f) else Color.Transparent,
+                            shape = itemPillShape
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) colors.accent else colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        .clickable { onSelect(item.id) }
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                        .testTag("nav_tab_${item.id}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .width(20.dp)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
+                                )
                         )
+                        Spacer(Modifier.height(4.dp))
+                    } else {
+                        Spacer(Modifier.height(6.5.dp))
                     }
+                    Icon(
+                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                        contentDescription = item.label,
+                        tint = if (selected) CyanHighlight else colors.textSecondary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) CyanBadgeText else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
