@@ -143,7 +143,7 @@ service cloud.firestore {
         data.adsCompletedTotal is int && data.adsCompletedTotal >= 0 && data.adsCompletedTotal <= 10000000 &&
         data.accountBlocked is bool &&
         (!('activeWithdrawalId' in data) || data.activeWithdrawalId == null || isValidId(data.activeWithdrawalId)) &&
-        (!('lastRedeemCode' in data) || data.lastRedeemCode == null || isValidRedeemCodeId(data.lastRedeemCode)) &&
+        (!('lastRedeemCode' in data) || data.lastRedeemCode == null || (data.lastRedeemCode is string && data.lastRedeemCode.size() >= 3 && data.lastRedeemCode.size() <= 64)) &&
         (!('lastAdClaimId' in data) || data.lastAdClaimId == null || isValidId(data.lastAdClaimId)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -334,7 +334,7 @@ service cloud.firestore {
         data.amountInr is int && data.coins is int && data.amountCoins is int &&
         data.coins == data.amountCoins &&
         isValidPayoutTier(data.amountInr, data.coins) &&
-        data.status in ['PENDING', 'COMPLETED', 'REJECTED'] &&
+        data.status in ['PENDING', 'APPROVED', 'COMPLETED', 'REJECTED'] &&
         data.amountReserved is bool &&
         data.reservedRefunded is bool &&
         (
@@ -542,14 +542,21 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
         isValidId(userId) &&
-        isValidUserDoc(incoming(), userId) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().referralCode == existing().referralCode &&
         (
-          isAdmin() ||
+          (
+            isAdmin() &&
+            (!('availableBalance' in incoming()) || (incoming().availableBalance is int && incoming().availableBalance >= 0 && incoming().availableBalance <= 1000000000)) &&
+            (!('reservedBalance' in incoming()) || (incoming().reservedBalance is int && incoming().reservedBalance >= 0 && incoming().reservedBalance <= 1000000000)) &&
+            (!('totalEarned' in incoming()) || (incoming().totalEarned is int && incoming().totalEarned >= 0 && incoming().totalEarned <= 1000000000)) &&
+            (!('accountBlocked' in incoming()) || incoming().accountBlocked is bool) &&
+            (!('lastRedeemCode' in incoming()) || incoming().lastRedeemCode == null || (incoming().lastRedeemCode is string && incoming().lastRedeemCode.size() >= 3 && incoming().lastRedeemCode.size() <= 64))
+          ) ||
           (
             request.auth.uid == userId &&
+            isValidUserDoc(incoming(), userId) &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().referralCode == existing().referralCode &&
             existing().accountBlocked == false &&
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']) ||
@@ -560,7 +567,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(userId);
 
       match /notifications/{notificationId} {
         allow get: if isSignedIn() && isValidId(notificationId) && (request.auth.uid == userId || isAdmin());
@@ -783,7 +790,7 @@ service cloud.firestore {
         incoming().amountInr == existing().amountInr &&
         incoming().createdAt == existing().createdAt &&
         existing().status == 'PENDING' &&
-        incoming().status in ['COMPLETED', 'REJECTED'] &&
+        incoming().status in ['APPROVED', 'COMPLETED', 'REJECTED'] &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'redeemCode', 'paymentReference', 'adminNote', 'reservedRefunded', 'paidAt', 'updatedAt'
         ]);

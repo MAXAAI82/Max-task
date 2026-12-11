@@ -62,6 +62,7 @@ import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
+import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
 import com.example.data.model.WithdrawalRequest
@@ -86,14 +87,15 @@ import com.example.ui.theme.SurfaceGrey
 
 @Composable
 fun AdminDashboardScreen(
-    users: List<UserProfile>,
+    currentAdminUid: String,
+    usersState: UiState<List<UserProfile>>,
     tasks: List<TaskItem>,
     submissions: List<TaskSubmission>,
     adClaims: List<AdClaim>,
     referrals: List<ReferralRecord>,
     redeemCodes: List<RedeemCode>,
     redeemRedemptions: List<RedeemRedemption>,
-    withdrawals: List<WithdrawalRequest>,
+    withdrawalsState: UiState<List<WithdrawalRequest>>,
     transactions: List<WalletTransaction>,
     banners: List<PromoBanner>,
     announcements: List<Announcement>,
@@ -108,6 +110,7 @@ fun AdminDashboardScreen(
     onShowMessage: (String) -> Unit,
     onToggleUserBlocked: (UserProfile) -> Unit,
     onAdjustWallet: (userId: String, amount: Long, credit: Boolean, reason: String) -> Unit,
+    onDeleteUser: (UserProfile) -> Unit,
     onSaveTask: (String?, String, String, String, String, Long, Long, String?, Boolean) -> Unit,
     onToggleTaskActive: (TaskItem) -> Unit,
     onDeleteTask: (String) -> Unit,
@@ -130,16 +133,20 @@ fun AdminDashboardScreen(
 ) {
     BackHandler { onExit() }
 
-    val sections = remember {
+    val users = (usersState as? UiState.Success)?.data.orEmpty()
+    val withdrawals = (withdrawalsState as? UiState.Success)?.data.orEmpty()
+    val pendingWithdrawals = withdrawals.count { it.status.equals("PENDING", ignoreCase = true) }
+
+    val sections = remember(pendingWithdrawals) {
         listOf(
             "OVERVIEW" to "Overview",
-            "REDEEM" to "Redeem Codes",
-            "WITHDRAWALS" to "Payouts",
-            "UNITY_ADS" to "Unity Ads",
+            "WITHDRAWALS" to if (pendingWithdrawals > 0) "Withdrawals ($pendingWithdrawals)" else "Withdrawals",
             "USERS" to "Users",
+            "UNITY_ADS" to "Unity Ads",
             "TASKS" to "Tasks",
             "SUBMISSIONS" to "Proofs",
             "ADS" to "Ad Claims",
+            "REDEEM" to "Redeem Codes",
             "REFERRALS" to "Referrals",
             "BANNERS" to "Banners",
             "LEDGER" to "Ledger",
@@ -149,7 +156,6 @@ fun AdminDashboardScreen(
     var selectedSection by remember { mutableStateOf("OVERVIEW") }
     var editingTask by remember { mutableStateOf<TaskItem?>(null) }
     var showCreateTaskDialog by remember { mutableStateOf(false) }
-    var walletAdjustUser by remember { mutableStateOf<UserProfile?>(null) }
 
     val totalUsers = users.size
     val activeUsers = users.count { !it.accountBlocked }
@@ -157,7 +163,6 @@ fun AdminDashboardScreen(
     val pendingSubmissions = submissions.count { it.status == "PENDING" }
     val totalAdsCompleted = adClaims.count { it.status == "VERIFIED" || it.status == "CREDITED" }
     val totalRewardsDistributed = transactions.filter { it.direction == "CREDIT" }.sumOf { it.amountCoins }
-    val pendingWithdrawals = withdrawals.count { it.status == "PENDING" }
     val totalReferralEarnings = users.sumOf { it.totalReferralEarnings }
 
     GlassWaterBackground {
@@ -238,8 +243,9 @@ fun AdminDashboardScreen(
                 }
             }
 
-            // Section Selector Ribbon
+            // Section Selector Ribbon (horizontal scroll with non-clipping pills)
             LazyRow(
+                modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -255,7 +261,7 @@ fun AdminDashboardScreen(
                                 RoundedCornerShape(50)
                             )
                             .clickable { selectedSection = id }
-                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .padding(horizontal = 15.dp, vertical = 9.dp)
                             .testTag("admin_tab_$id")
                     ) {
                         Text(
@@ -263,7 +269,9 @@ fun AdminDashboardScreen(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (selected) PureWhite else DarkGrey
+                            color = if (selected) PureWhite else DarkGrey,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -329,17 +337,17 @@ fun AdminDashboardScreen(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         GlassSecondaryButton(
-                                            text = "Payouts ($pendingWithdrawals)",
+                                            text = "Withdrawals ($pendingWithdrawals)",
                                             accentColor = DeepBlack,
                                             testTagName = "admin_quick_payouts",
                                             onClick = { selectedSection = "WITHDRAWALS" },
                                             modifier = Modifier.weight(1f)
                                         )
                                         GlassSecondaryButton(
-                                            text = "Unity Ads",
+                                            text = "Users ($totalUsers)",
                                             accentColor = ElectricBlue,
-                                            testTagName = "admin_quick_unity_ads",
-                                            onClick = { selectedSection = "UNITY_ADS" },
+                                            testTagName = "admin_quick_users",
+                                            onClick = { selectedSection = "USERS" },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -398,57 +406,16 @@ fun AdminDashboardScreen(
                     }
 
                     "USERS" -> {
-                        items(users, key = { "usr_${it.id}" }, contentType = { "admin_user" }) { user ->
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                accentGlow = if (user.accountBlocked) DeepBlack else BorderGrey
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                user.displayName,
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = DeepBlack
-                                            )
-                                            Text(user.email, style = MaterialTheme.typography.bodySmall, color = DarkGrey)
-                                        }
-                                        GlassStatusPill(
-                                            label = if (user.accountBlocked) "BLOCKED" else "ACTIVE",
-                                            statusType = if (user.accountBlocked) "BLOCKED" else "ACTIVE"
-                                        )
-                                    }
-                                    Text(
-                                        text = "Balance: ${user.availableBalance} • Earned: ${user.totalEarned} • Ref: ${user.referralCode}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = ElectricBlue
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        GlassSecondaryButton(
-                                            text = if (user.accountBlocked) "Unblock" else "Block",
-                                            icon = Icons.Rounded.Block,
-                                            accentColor = if (user.accountBlocked) ElectricBlue else DeepBlack,
-                                            enabled = !busy,
-                                            testTagName = "admin_block_${user.id}",
-                                            onClick = { onToggleUserBlocked(user) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        GlassSecondaryButton(
-                                            text = "Adjust Wallet",
-                                            icon = Icons.Rounded.Wallet,
-                                            accentColor = ElectricBlue,
-                                            enabled = !busy,
-                                            testTagName = "admin_wallet_${user.id}",
-                                            onClick = { walletAdjustUser = user },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
+                        item(key = "admin_users_panel") {
+                            AdminUsersSection(
+                                usersState = usersState,
+                                currentAdminUid = currentAdminUid,
+                                busy = busy,
+                                onToggleUserBlocked = onToggleUserBlocked,
+                                onAdjustWallet = onAdjustWallet,
+                                onDeleteUser = onDeleteUser,
+                                onNotify = onShowMessage
+                            )
                         }
                     }
 
@@ -684,7 +651,7 @@ fun AdminDashboardScreen(
                     "WITHDRAWALS" -> {
                         item(key = "admin_withdrawals_panel") {
                             AdminWithdrawalsSection(
-                                withdrawals = withdrawals,
+                                withdrawalsState = withdrawalsState,
                                 busy = busy,
                                 onUpdateWithdrawalStatus = onUpdateWithdrawalStatus,
                                 onFulfillPayoutRequest = onFulfillPayoutRequest,
@@ -742,18 +709,6 @@ fun AdminDashboardScreen(
             }
         )
     }
-
-    walletAdjustUser?.let { target ->
-        AdminWalletAdjustDialog(
-            user = target,
-            busy = busy,
-            onDismiss = { walletAdjustUser = null },
-            onConfirm = { amount, credit, reason ->
-                onAdjustWallet(target.id, amount, credit, reason)
-                walletAdjustUser = null
-            }
-        )
-    }
 }
 
 @Composable
@@ -780,74 +735,4 @@ private fun AdminKpiCard(
             )
         }
     }
-}
-
-@Composable
-private fun AdminWalletAdjustDialog(
-    user: UserProfile,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (Long, Boolean, String) -> Unit
-) {
-    var amount by remember { mutableStateOf("") }
-    var reason by remember { mutableStateOf("") }
-    var isCredit by remember { mutableStateOf(true) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = PureWhite,
-        title = {
-            Text(
-                "Adjust Wallet: ${user.displayName}",
-                color = DeepBlack,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Current balance: ${user.availableBalance} coins",
-                    color = ElectricBlue,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassSecondaryButton(
-                        text = "Credit (+)",
-                        accentColor = if (isCredit) ElectricBlue else MutedGrey,
-                        onClick = { isCredit = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                    GlassSecondaryButton(
-                        text = "Debit (-)",
-                        accentColor = if (!isCredit) DeepBlack else MutedGrey,
-                        onClick = { isCredit = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                GlassTextField(
-                    value = amount,
-                    onValueChange = { if (it.all(Char::isDigit)) amount = it },
-                    label = "Coins Amount"
-                )
-                GlassTextField(
-                    value = reason,
-                    onValueChange = { reason = it },
-                    label = "Ledger Note"
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = (amount.toLongOrNull() ?: 0L) > 0L && !busy,
-                onClick = {
-                    onConfirm(amount.toLong(), isCredit, reason.ifBlank { "Admin adjustment" })
-                }
-            ) {
-                Text("Apply", color = ElectricBlue, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = DarkGrey) }
-        }
-    )
 }

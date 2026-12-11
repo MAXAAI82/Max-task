@@ -703,9 +703,18 @@ private fun AdminFlowContainer(
 
     val sessionState by adminViewModel.sessionState.collectAsStateWithLifecycle()
     val feedback by adminViewModel.feedback.collectAsStateWithLifecycle()
+    val toastEvent by adminViewModel.toastEvent.collectAsStateWithLifecycle()
     val busy by adminViewModel.busy.collectAsStateWithLifecycle()
     val unityInitState by adManager.initState.collectAsStateWithLifecycle()
     val unityConfigTestState by adManager.configTestState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(toastEvent) {
+        val msg = toastEvent
+        if (!msg.isNullOrBlank()) {
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            adminViewModel.clearToastEvent()
+        }
+    }
 
     if (sessionState is AdminSessionState.Unlocked) {
         val usersState by adminViewModel.allUsers.collectAsStateWithLifecycle()
@@ -721,14 +730,15 @@ private fun AdminFlowContainer(
         val annState by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
 
         AdminDashboardScreen(
-            users = (usersState as? UiState.Success)?.data.orEmpty(),
+            currentAdminUid = currentUserId,
+            usersState = usersState,
             tasks = (tasksState as? UiState.Success)?.data.orEmpty(),
             submissions = (subsState as? UiState.Success)?.data.orEmpty(),
             adClaims = (adsState as? UiState.Success)?.data.orEmpty(),
             referrals = (refsState as? UiState.Success)?.data.orEmpty(),
             redeemCodes = (redeemCodesState as? UiState.Success)?.data.orEmpty(),
             redeemRedemptions = (redeemRedemptionsState as? UiState.Success)?.data.orEmpty(),
-            withdrawals = (wdState as? UiState.Success)?.data.orEmpty(),
+            withdrawalsState = wdState,
             transactions = (txState as? UiState.Success)?.data.orEmpty(),
             banners = (bannersState as? UiState.Success)?.data.orEmpty(),
             announcements = (annState as? UiState.Success)?.data.orEmpty(),
@@ -746,6 +756,7 @@ private fun AdminFlowContainer(
             onShowMessage = adminViewModel::showFeedback,
             onToggleUserBlocked = adminViewModel::toggleUserBlocked,
             onAdjustWallet = adminViewModel::adjustWallet,
+            onDeleteUser = adminViewModel::deleteUser,
             onSaveTask = adminViewModel::saveTask,
             onToggleTaskActive = adminViewModel::toggleTaskActive,
             onDeleteTask = adminViewModel::deleteTask,

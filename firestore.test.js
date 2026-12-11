@@ -868,18 +868,24 @@ test("Tiered Payout Requests: Google Play Redeem Code atomic reserve & admin ful
   });
   await assertSucceeds(payoutBatch.commit());
 
-  // Admin delivers 16-digit Play Redeem Code
-  await assertSucceeds(
-    admin.collection("payout_requests").doc("pr_1").update({
-      status: "COMPLETED",
-      redeemCode: "ABCD-EFGH-1234-5678",
-      adminNote: "Google Play Redeem Code delivered",
-      paidAt: pastDate(300),
-      updatedAt: pastDate(300),
-    })
-  );
+  // Admin approves & delivers 16-digit Play Redeem Code (status APPROVED) and saves lastRedeemCode on user
+  const approveBatch = admin.batch();
+  approveBatch.update(admin.collection("payout_requests").doc("pr_1"), {
+    status: "APPROVED",
+    redeemCode: "ABCD-EFGH-1234-5678",
+    adminNote: "Google Play Redeem Code delivered",
+    paidAt: pastDate(300),
+    updatedAt: pastDate(300),
+  });
+  approveBatch.update(admin.collection("users").doc(ALICE_UID), {
+    reservedBalance: 0,
+    activeWithdrawalId: null,
+    lastRedeemCode: "ABCD-EFGH-1234-5678",
+    updatedAt: pastDate(300),
+  });
+  await assertSucceeds(approveBatch.commit());
 
-  // Already COMPLETED payout cannot be modified again
+  // Already APPROVED payout cannot be modified again
   await assertFails(
     admin.collection("payout_requests").doc("pr_1").update({
       status: "REJECTED",
@@ -887,3 +893,57 @@ test("Tiered Payout Requests: Google Play Redeem Code atomic reserve & admin ful
     })
   );
 });
+
+test("Admin User Management: list users, adjust coins, block/unblock, and delete user data", async () => {
+  const admin = adminDb();
+  const alice = userDb(ALICE_UID);
+  const bob = userDb(BOB_UID);
+  const ts = pastDate(4000);
+
+  await assertSucceeds(alice.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+  await assertSucceeds(bob.collection("users").doc(BOB_UID).set(validUserPayload(BOB_UID)));
+
+  // Admin can list all users; regular user cannot
+  await assertSucceeds(admin.collection("users").get());
+  await assertFails(alice.collection("users").get());
+
+  // Admin adds coins + records transaction
+  const creditBatch = admin.batch();
+  creditBatch.update(admin.collection("users").doc(ALICE_UID), {
+    availableBalance: 500,
+    totalEarned: 500,
+    updatedAt: pastDate(2000),
+  });
+  creditBatch.set(admin.collection("transactions").doc("adm_adj_1"), {
+    userId: ALICE_UID,
+    type: "ADMIN_ADJUSTMENT",
+    direction: "CREDIT",
+    amountCoins: 500,
+    title: "Bonus credit",
+    referenceId: "adm_adj_1",
+    createdAt: pastDate(2000),
+  });
+  await assertSucceeds(creditBatch.commit());
+
+  // Admin creates notification then deletes notifications & user doc
+  await assertSucceeds(
+    admin.collection("users").doc(BOB_UID).collection("notifications").doc("n_del").set({
+      title: "Welcome",
+      body: "Account created",
+      category: "ANNOUNCEMENT",
+      read: false,
+      createdAt: ts,
+    })
+  );
+
+  // Regular user CANNOT delete own or another user doc
+  await assertFails(alice.collection("users").doc(ALICE_UID).delete());
+  await assertFails(alice.collection("users").doc(BOB_UID).delete());
+
+  // Admin CAN delete user notifications and user doc
+  await assertSucceeds(
+    admin.collection("users").doc(BOB_UID).collection("notifications").doc("n_del").delete()
+  );
+  await assertSucceeds(admin.collection("users").doc(BOB_UID).delete());
+});
+

@@ -19,16 +19,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,8 +46,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.UiState
 import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassEmptyState
@@ -69,18 +70,11 @@ import com.example.ui.theme.SoftWhite
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private data class PendingLegacyAction(
-    val request: WithdrawalRequest,
-    val nextStatus: String
-)
-
-private data class PendingRejectAction(
-    val request: WithdrawalRequest
-)
+private val RejectRed = Color(0xFFDC2626)
 
 @Composable
 fun AdminWithdrawalsSection(
-    withdrawals: List<WithdrawalRequest>,
+    withdrawalsState: UiState<List<WithdrawalRequest>>,
     busy: Boolean,
     onUpdateWithdrawalStatus: (WithdrawalRequest, String, String, String?) -> Unit,
     onFulfillPayoutRequest: (WithdrawalRequest, String, String?, String?, String) -> Unit,
@@ -88,15 +82,81 @@ fun AdminWithdrawalsSection(
 ) {
     val clipboard = LocalClipboardManager.current
     var typeFilter by remember { mutableStateOf("ALL") } // ALL, REDEEM_CODE, UPI
-    var statusFilter by remember { mutableStateOf("ALL") } // ALL, PENDING, COMPLETED, REJECTED
-    var pendingLegacyAction by remember { mutableStateOf<PendingLegacyAction?>(null) }
-    var pendingRejectAction by remember { mutableStateOf<PendingRejectAction?>(null) }
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, PENDING, APPROVED, REJECTED
+    var approveDialogTarget by remember { mutableStateOf<WithdrawalRequest?>(null) }
+    var rejectDialogTarget by remember { mutableStateOf<WithdrawalRequest?>(null) }
 
-    val pendingCount = withdrawals.count { it.status == "PENDING" }
-    val redeemPendingCount = withdrawals.count { it.status == "PENDING" && it.isRedeemCode }
-    val completedList = withdrawals.filter { it.status == "COMPLETED" || it.status == "PAID" }
-    val paidTotalCoins = completedList.sumOf { it.effectiveCoins }
-    val rejectedCount = withdrawals.count { it.status == "REJECTED" }
+    when (withdrawalsState) {
+        UiState.Loading -> {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = ElectricBlue,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("admin_withdrawals_loading_spinner")
+                    )
+                    Text(
+                        text = "Loading withdrawal & payout requests...",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = DarkGrey
+                    )
+                }
+            }
+            return
+        }
+
+        is UiState.Error -> {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_withdrawals_error_card"),
+                accentGlow = RejectRed
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = "Withdrawals load error",
+                        tint = RejectRed,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Could Not Load Withdrawals",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = RejectRed
+                        )
+                        Text(
+                            text = withdrawalsState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DeepBlack
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        is UiState.Success -> Unit
+    }
+
+    val withdrawals = withdrawalsState.data
+    val pendingCount = withdrawals.count { it.status.equals("PENDING", ignoreCase = true) }
+    val redeemPendingCount = withdrawals.count { it.status.equals("PENDING", ignoreCase = true) && it.isRedeemCode }
+    val approvedList = withdrawals.filter {
+        val s = it.status.uppercase()
+        s == "APPROVED" || s == "COMPLETED" || s == "PAID"
+    }
+    val paidTotalCoins = approvedList.sumOf { it.effectiveCoins }
+    val rejectedCount = withdrawals.count { it.status.equals("REJECTED", ignoreCase = true) }
 
     val filtered = remember(withdrawals, typeFilter, statusFilter) {
         withdrawals.filter { wd ->
@@ -105,27 +165,33 @@ fun AdminWithdrawalsSection(
                 "UPI" -> !wd.isRedeemCode
                 else -> true
             }
+            val s = wd.status.uppercase()
             val matchesStatus = when (statusFilter) {
                 "ALL" -> true
-                "COMPLETED" -> wd.status == "COMPLETED" || wd.status == "PAID"
-                else -> wd.status == statusFilter
+                "APPROVED" -> s == "APPROVED" || s == "COMPLETED" || s == "PAID"
+                else -> s == statusFilter
             }
             matchesType && matchesStatus
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_withdrawals_section"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         // KPI Summary
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PayoutKpiBox("Pending", "$pendingCount ($redeemPendingCount Codes)", ElectricBlue, Modifier.weight(1f))
-            PayoutKpiBox("Completed", "${completedList.size}", DeepBlack, Modifier.weight(1f))
+            PayoutKpiBox("Approved", "${approvedList.size}", DeepBlack, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PayoutKpiBox("Paid Coins", "%,d".format(paidTotalCoins), ElectricBlue, Modifier.weight(1f))
-            PayoutKpiBox("Rejected", "$rejectedCount", DeepBlack, Modifier.weight(1f))
+            PayoutKpiBox("Rejected", "$rejectedCount", RejectRed, Modifier.weight(1f))
         }
 
-        // Payout Fulfillment Notice
+        // Payout Fulfillment Guide
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             accentGlow = BorderBlueSubtle,
@@ -134,13 +200,13 @@ fun AdminWithdrawalsSection(
             Row(verticalAlignment = Alignment.Top) {
                 Icon(
                     imageVector = Icons.Rounded.Info,
-                    contentDescription = "Payout fulfillment guide",
+                    contentDescription = "Withdrawals guide",
                     tint = ElectricBlue,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "For Google Play Redeem Codes: paste the 16-digit code and tap Approve & Send Code so it appears directly in the user's Wallet History. For UPI Cash: transfer manually, optionally enter UTR, and tap Mark Paid. Reject & Refund restores reserved coins once.",
+                    text = "Tap Approve & Send Code to enter a Google Play Redeem Code or UPI UTR, update status to APPROVED, save lastRedeemCode on the user, and clear reserved balance. Reject & Refund returns coins to availableBalance.",
                     style = MaterialTheme.typography.bodySmall,
                     color = DarkGrey
                 )
@@ -148,12 +214,15 @@ fun AdminWithdrawalsSection(
         }
 
         // Type Filter Ribbon: ALL | Redeem Codes | UPI Cash
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "ALL" to "All Types",
-                "REDEEM_CODE" to "Redeem Codes",
-                "UPI" to "UPI Cash"
-            ).forEach { (id, label) ->
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(
+                listOf(
+                    "ALL" to "All Types",
+                    "REDEEM_CODE" to "Google Play Codes",
+                    "UPI" to "UPI Cash"
+                ),
+                key = { it.first }
+            ) { (id, label) ->
                 val selected = typeFilter == id
                 Box(
                     modifier = Modifier
@@ -169,15 +238,17 @@ fun AdminWithdrawalsSection(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = if (selected) PureWhite else DarkGrey
+                        color = if (selected) PureWhite else DarkGrey,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
         }
 
-        // Status Filter Ribbon
+        // Status Filter Ribbon: ALL | PENDING | APPROVED | REJECTED
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("ALL", "PENDING", "COMPLETED", "REJECTED"), key = { it }) { filter ->
+            items(listOf("ALL", "PENDING", "APPROVED", "REJECTED"), key = { it }) { filter ->
                 val selected = statusFilter == filter
                 Box(
                     modifier = Modifier
@@ -193,7 +264,9 @@ fun AdminWithdrawalsSection(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = if (selected) PureWhite else DarkGrey
+                        color = if (selected) PureWhite else DarkGrey,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -203,8 +276,8 @@ fun AdminWithdrawalsSection(
         if (filtered.isEmpty()) {
             GlassEmptyState(
                 icon = Icons.Rounded.AccountBalance,
-                title = "No Payout Requests",
-                message = "User Google Play Redeem Code and UPI Cash withdrawal requests will appear here."
+                title = "No Withdrawal Requests",
+                message = "User Google Play Redeem Code and UPI Cash withdrawal requests from payout_requests and withdrawals will appear here."
             )
         } else {
             filtered.forEach { wd ->
@@ -215,55 +288,54 @@ fun AdminWithdrawalsSection(
                         clipboard.setText(AnnotatedString(text))
                         onNotify("Copied $label: $text")
                     },
-                    onApproveAndSendCode = { code ->
-                        onFulfillPayoutRequest(
-                            wd,
-                            "COMPLETED",
-                            code,
-                            null,
-                            "Google Play Redeem Code delivered"
-                        )
-                    },
-                    onMarkUpiPaid = { utr ->
-                        onFulfillPayoutRequest(
-                            wd,
-                            "COMPLETED",
-                            null,
-                            utr.takeIf { it.isNotBlank() },
-                            if (utr.isNotBlank()) "UPI Cash sent (UTR: $utr)" else "UPI Cash paid"
-                        )
-                    },
-                    onRequestReject = { pendingRejectAction = PendingRejectAction(wd) },
-                    onLegacyAction = { nextStatus -> pendingLegacyAction = PendingLegacyAction(wd, nextStatus) }
+                    onOpenApproveDialog = { approveDialogTarget = wd },
+                    onOpenRejectDialog = { rejectDialogTarget = wd }
                 )
             }
         }
     }
 
-    pendingRejectAction?.let { reject ->
-        AdminRejectPayoutDialog(
-            request = reject.request,
+    approveDialogTarget?.let { req ->
+        AdminApproveAndSendCodeDialog(
+            request = req,
             busy = busy,
-            onDismiss = { pendingRejectAction = null },
-            onConfirm = { note ->
-                if (reject.request.sourceCollection == "withdrawals") {
-                    onUpdateWithdrawalStatus(reject.request, "REJECTED", note, null)
+            onDismiss = { approveDialogTarget = null },
+            onConfirm = { codeOrUtr, adminNote ->
+                val isRedeem = req.isRedeemCode
+                if (req.sourceCollection == "withdrawals") {
+                    onFulfillPayoutRequest(
+                        req,
+                        "APPROVED",
+                        null,
+                        codeOrUtr.takeIf { it.isNotBlank() },
+                        adminNote
+                    )
                 } else {
-                    onFulfillPayoutRequest(reject.request, "REJECTED", null, null, note)
+                    onFulfillPayoutRequest(
+                        req,
+                        "APPROVED",
+                        if (isRedeem) codeOrUtr.trim() else null,
+                        if (!isRedeem) codeOrUtr.trim().takeIf { it.isNotBlank() } else null,
+                        adminNote
+                    )
                 }
-                pendingRejectAction = null
+                approveDialogTarget = null
             }
         )
     }
 
-    pendingLegacyAction?.let { action ->
-        AdminLegacyWithdrawalActionDialog(
-            action = action,
+    rejectDialogTarget?.let { req ->
+        AdminRejectPayoutDialog(
+            request = req,
             busy = busy,
-            onDismiss = { pendingLegacyAction = null },
-            onConfirm = { note, paymentRef ->
-                onUpdateWithdrawalStatus(action.request, action.nextStatus, note, paymentRef)
-                pendingLegacyAction = null
+            onDismiss = { rejectDialogTarget = null },
+            onConfirm = { note ->
+                if (req.sourceCollection == "withdrawals") {
+                    onUpdateWithdrawalStatus(req, "REJECTED", note, null)
+                } else {
+                    onFulfillPayoutRequest(req, "REJECTED", null, null, note)
+                }
+                rejectDialogTarget = null
             }
         )
     }
@@ -274,10 +346,8 @@ private fun AdminPayoutRequestCard(
     wd: WithdrawalRequest,
     busy: Boolean,
     onCopyText: (label: String, text: String) -> Unit,
-    onApproveAndSendCode: (code: String) -> Unit,
-    onMarkUpiPaid: (utr: String) -> Unit,
-    onRequestReject: () -> Unit,
-    onLegacyAction: (nextStatus: String) -> Unit
+    onOpenApproveDialog: () -> Unit,
+    onOpenRejectDialog: () -> Unit
 ) {
     val createdStr = remember(wd.createdAt) {
         wd.createdAt?.let {
@@ -290,22 +360,26 @@ private fun AdminPayoutRequestCard(
         }
     }
 
-    var redeemCodeInput by remember(wd.id) { mutableStateOf("") }
-    var utrInput by remember(wd.id) { mutableStateOf("") }
-    val isLegacy = wd.sourceCollection == "withdrawals"
     val statusNorm = wd.status.uppercase()
+    val rewardTypeLabel = if (wd.isRedeemCode) "Google Play Redeem Code" else "UPI Cash"
+    val amountDisplay = when {
+        wd.amountInr > 0L -> "₹${wd.amountInr}"
+        wd.tierLabel.isNotBlank() -> wd.tierLabel
+        else -> "₹—"
+    }
 
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("admin_wd_card_${wd.id}"),
         accentGlow = when (statusNorm) {
-            "PENDING", "APPROVED", "PROCESSING", "PAID", "COMPLETED" -> ElectricBlue
+            "PENDING", "APPROVED", "COMPLETED", "PAID" -> ElectricBlue
+            "REJECTED" -> RejectRed
             else -> BorderGrey
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Header Row: Icon + Type/Tier Title + Status Pill
+            // Header Row: Icon + Reward Type + Rupee Amount + Status Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -324,47 +398,46 @@ private fun AdminPayoutRequestCard(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = wd.displayTitle,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = DeepBlack
+                                text = "$amountDisplay • $rewardTypeLabel",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = DeepBlack,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (wd.isRedeemCode) IceBlueTint else SoftWhite)
-                                    .border(1.dp, if (wd.isRedeemCode) BorderBlueSubtle else BorderGrey, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = if (wd.isRedeemCode) "PLAY CODE" else "UPI CASH",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 9.sp
-                                    ),
-                                    color = if (wd.isRedeemCode) ElectricBlue else DarkGrey
-                                )
-                            }
                         }
                         Text(
-                            text = "${wd.userName} (${wd.userEmail})",
+                            text = "${wd.userName} • ${wd.userEmail}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = DarkGrey
+                            color = DarkGrey,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "UID: ${wd.userId}",
+                            fontFamily = MonoFontFamily,
+                            fontSize = 10.sp,
+                            color = MutedGrey,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+                Spacer(Modifier.width(8.dp))
                 GlassStatusPill(
                     label = statusNorm,
-                    statusType = if (statusNorm == "COMPLETED") "PAID" else statusNorm
+                    statusType = when (statusNorm) {
+                        "APPROVED", "COMPLETED", "PAID" -> "PAID"
+                        else -> statusNorm
+                    }
                 )
             }
 
-            // Target destination (Delivery Contact or UPI ID with Copy button)
-            val destinationLabel = if (wd.isRedeemCode) "Delivery Contact" else "UPI ID"
+            // Target destination (Delivery Details or UPI ID with Copy button)
+            val destinationLabel = if (wd.isRedeemCode) "Delivery Contact / Email" else "UPI ID"
             val destinationValue = if (wd.isRedeemCode) {
                 wd.deliveryContact?.takeIf { it.isNotBlank() } ?: wd.userEmail
             } else {
-                wd.upiId
+                wd.upiId.ifBlank { wd.deliveryContact.orEmpty() }
             }
 
             Row(
@@ -384,36 +457,38 @@ private fun AdminPayoutRequestCard(
                         color = MutedGrey
                     )
                     Text(
-                        text = destinationValue,
+                        text = destinationValue.ifBlank { "Not specified" },
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = DeepBlack
                     )
                 }
-                IconButton(
-                    onClick = { onCopyText(destinationLabel, destinationValue) }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Copy $destinationLabel",
-                        tint = ElectricBlue,
-                        modifier = Modifier.size(16.dp)
-                    )
+                if (destinationValue.isNotBlank()) {
+                    IconButton(
+                        onClick = { onCopyText(destinationLabel, destinationValue) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy $destinationLabel",
+                            tint = ElectricBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
-            // Coins & Timestamp Row
+            // Coins Deducted, Rupee Amount & Timestamp Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "%,d COINS".format(wd.effectiveCoins),
+                    text = "%,d COINS • %s".format(wd.effectiveCoins, amountDisplay),
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     color = ElectricBlue
                 )
                 Text(
@@ -423,8 +498,8 @@ private fun AdminPayoutRequestCard(
                 )
             }
 
-            // Delivered Redeem Code display (when COMPLETED)
-            if (wd.isRedeemCode && !wd.redeemCode.isNullOrBlank()) {
+            // Delivered Redeem Code display
+            if (!wd.redeemCode.isNullOrBlank()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -448,7 +523,7 @@ private fun AdminPayoutRequestCard(
                         Spacer(Modifier.width(6.dp))
                         Column {
                             Text(
-                                text = "Code: ${wd.redeemCode}",
+                                text = "Redeem Code: ${wd.redeemCode}",
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
@@ -456,7 +531,7 @@ private fun AdminPayoutRequestCard(
                             )
                             if (paidStr != null) {
                                 Text(
-                                    text = "Sent on $paidStr",
+                                    text = "Approved on $paidStr",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = DarkGrey
                                 )
@@ -503,157 +578,134 @@ private fun AdminPayoutRequestCard(
 
             if (statusNorm == "REJECTED" && wd.reservedRefunded) {
                 Text(
-                    text = "Reserved coins refunded to user wallet",
+                    text = "Reserved coins refunded to user's available wallet balance",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = DarkGrey
+                    color = RejectRed
                 )
             }
 
             if (!wd.adminNote.isNullOrBlank()) {
                 Text(
-                    text = "Note: ${wd.adminNote}",
+                    text = "Admin Note: ${wd.adminNote}",
                     style = MaterialTheme.typography.bodySmall,
                     color = DarkGrey
                 )
             }
 
-            // Admin Fulfillment Controls
-            if (!isLegacy && statusNorm == "PENDING") {
-                if (wd.isRedeemCode) {
-                    // Direct Google Play Redeem Code Fulfillment
-                    GlassTextField(
-                        value = redeemCodeInput,
-                        onValueChange = { redeemCodeInput = it.uppercase().take(64) },
-                        label = "Paste 16-Digit Google Play Redeem Code *",
-                        placeholder = "e.g. ABCD-EFGH-1234-5678",
-                        testTagName = "admin_redeem_code_input_${wd.id}"
+            // Two Admin Action Buttons on every PENDING withdrawal
+            if (statusNorm == "PENDING") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassPrimaryButton(
+                        text = "Approve & Send Code",
+                        icon = Icons.Rounded.Send,
+                        enabled = !busy,
+                        testTagName = "admin_send_code_${wd.id}",
+                        onClick = onOpenApproveDialog,
+                        modifier = Modifier.weight(1.2f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassPrimaryButton(
-                            text = "Approve & Send Code",
-                            icon = Icons.Rounded.Send,
-                            enabled = !busy && redeemCodeInput.trim().length >= 4,
-                            testTagName = "admin_send_code_${wd.id}",
-                            onClick = {
-                                onApproveAndSendCode(redeemCodeInput.trim())
-                                redeemCodeInput = ""
-                            },
-                            modifier = Modifier.weight(1.25f)
-                        )
-                        GlassSecondaryButton(
-                            text = "Reject",
-                            icon = Icons.Rounded.Close,
-                            accentColor = DeepBlack,
-                            enabled = !busy,
-                            testTagName = "admin_reject_wd_${wd.id}",
-                            onClick = onRequestReject,
-                            modifier = Modifier.weight(0.75f)
-                        )
-                    }
-                } else {
-                    // Direct UPI Cash Fulfillment
-                    GlassTextField(
-                        value = utrInput,
-                        onValueChange = { utrInput = it.trim().take(64) },
-                        label = "UPI UTR / Reference (Optional)",
-                        placeholder = "e.g. 434512345678",
-                        testTagName = "admin_upi_utr_input_${wd.id}"
+                    GlassSecondaryButton(
+                        text = "Reject & Refund",
+                        icon = Icons.Rounded.Close,
+                        accentColor = RejectRed,
+                        enabled = !busy,
+                        testTagName = "admin_reject_wd_${wd.id}",
+                        onClick = onOpenRejectDialog,
+                        modifier = Modifier.weight(0.95f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassPrimaryButton(
-                            text = "Mark Paid",
-                            icon = Icons.Rounded.Paid,
-                            enabled = !busy,
-                            testTagName = "admin_paid_wd_${wd.id}",
-                            onClick = {
-                                onMarkUpiPaid(utrInput.trim())
-                                utrInput = ""
-                            },
-                            modifier = Modifier.weight(1.1f)
-                        )
-                        GlassSecondaryButton(
-                            text = "Reject & Refund",
-                            icon = Icons.Rounded.Close,
-                            accentColor = DeepBlack,
-                            enabled = !busy,
-                            testTagName = "admin_reject_wd_${wd.id}",
-                            onClick = onRequestReject,
-                            modifier = Modifier.weight(0.9f)
-                        )
-                    }
-                }
-            } else if (isLegacy) {
-                // Backward compatibility for legacy /withdrawals collection documents
-                when (statusNorm) {
-                    "PENDING" -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassPrimaryButton(
-                                text = "Approve",
-                                icon = Icons.Rounded.Check,
-                                enabled = !busy,
-                                testTagName = "admin_approve_wd_${wd.id}",
-                                onClick = { onLegacyAction("APPROVED") },
-                                modifier = Modifier.weight(1f)
-                            )
-                            GlassSecondaryButton(
-                                text = "Reject & Refund",
-                                icon = Icons.Rounded.Close,
-                                accentColor = DeepBlack,
-                                enabled = !busy,
-                                testTagName = "admin_reject_wd_${wd.id}",
-                                onClick = onRequestReject,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    "APPROVED" -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassSecondaryButton(
-                                text = "Processing",
-                                icon = Icons.Rounded.Sync,
-                                accentColor = ElectricBlue,
-                                enabled = !busy,
-                                testTagName = "admin_processing_wd_${wd.id}",
-                                onClick = { onLegacyAction("PROCESSING") },
-                                modifier = Modifier.weight(1f)
-                            )
-                            GlassPrimaryButton(
-                                text = "Mark Paid",
-                                icon = Icons.Rounded.Paid,
-                                enabled = !busy,
-                                testTagName = "admin_paid_wd_${wd.id}",
-                                onClick = { onLegacyAction("PAID") },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    "PROCESSING" -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassPrimaryButton(
-                                text = "Mark Paid (UTR)",
-                                icon = Icons.Rounded.Paid,
-                                enabled = !busy,
-                                testTagName = "admin_paid_proc_wd_${wd.id}",
-                                onClick = { onLegacyAction("PAID") },
-                                modifier = Modifier.weight(1f)
-                            )
-                            GlassSecondaryButton(
-                                text = "Reject & Refund",
-                                icon = Icons.Rounded.Close,
-                                accentColor = DeepBlack,
-                                enabled = !busy,
-                                testTagName = "admin_reject_proc_wd_${wd.id}",
-                                onClick = onRequestReject,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AdminApproveAndSendCodeDialog(
+    request: WithdrawalRequest,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (codeOrUtr: String, adminNote: String) -> Unit
+) {
+    val isRedeem = request.isRedeemCode
+    var codeOrUtr by remember(request.id) { mutableStateOf("") }
+    var adminNote by remember(request.id) {
+        mutableStateOf(
+            if (isRedeem) "Google Play Redeem Code delivered" else "UPI payout approved & transferred"
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PureWhite,
+        title = {
+            Text(
+                text = if (isRedeem) "Approve & Send Redeem Code" else "Approve UPI Payout",
+                color = DeepBlack,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "${request.userName} (${request.userEmail})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = DeepBlack
+                )
+                Text(
+                    text = "${request.displayTitle} • %,d coins reserved".format(request.effectiveCoins),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = ElectricBlue
+                )
+                GlassTextField(
+                    value = codeOrUtr,
+                    onValueChange = {
+                        codeOrUtr = if (isRedeem) it.uppercase().take(64) else it.trim().take(64)
+                    },
+                    label = if (isRedeem) {
+                        "Google Play Redeem Code *"
+                    } else {
+                        "UPI Transaction UTR / Reference"
+                    },
+                    placeholder = if (isRedeem) "e.g. ABCD-EFGH-1234-5678" else "e.g. 434512345678",
+                    testTagName = "admin_approve_code_input"
+                )
+                GlassTextField(
+                    value = adminNote,
+                    onValueChange = { adminNote = it.take(300) },
+                    label = "Admin Note (Optional)",
+                    singleLine = false,
+                    maxLines = 2,
+                    testTagName = "admin_approve_note_input"
+                )
+                Text(
+                    text = if (isRedeem) {
+                        "Sets status to APPROVED, saves redeemCode on the request and lastRedeemCode on the user, and deducts reservedBalance."
+                    } else {
+                        "Sets status to APPROVED, saves UTR/Note on the request, and deducts reservedBalance."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DarkGrey
+                )
+            }
+        },
+        confirmButton = {
+            val valid = !busy && (!isRedeem || codeOrUtr.trim().length >= 4)
+            TextButton(
+                enabled = valid,
+                onClick = { onConfirm(codeOrUtr.trim(), adminNote.trim()) },
+                modifier = Modifier.testTag("admin_confirm_approve_button")
+            ) {
+                Text("Approve & Send", color = ElectricBlue, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = DarkGrey)
+            }
+        }
+    )
 }
 
 @Composable
@@ -672,7 +724,7 @@ private fun AdminRejectPayoutDialog(
         title = {
             Text(
                 text = "Reject & Refund Payout?",
-                color = DeepBlack,
+                color = RejectRed,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -684,13 +736,13 @@ private fun AdminRejectPayoutDialog(
                     color = ElectricBlue
                 )
                 Text(
-                    text = "Rejecting will automatically return %,d reserved coins back to the user's available wallet balance (exact-once refund).".format(request.effectiveCoins),
+                    text = "Marks status as REJECTED, returns %,d coins back to the user's availableBalance, clears reservedBalance, and records a refund transaction.".format(request.effectiveCoins),
                     style = MaterialTheme.typography.bodySmall,
                     color = DarkGrey
                 )
                 GlassTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = { note = it.take(300) },
                     label = "Rejection Reason",
                     singleLine = false,
                     maxLines = 3,
@@ -704,85 +756,7 @@ private fun AdminRejectPayoutDialog(
                 onClick = { onConfirm(note.trim()) },
                 modifier = Modifier.testTag("admin_confirm_reject_button")
             ) {
-                Text("Reject & Refund", color = ElectricBlue, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DarkGrey)
-            }
-        }
-    )
-}
-
-@Composable
-private fun AdminLegacyWithdrawalActionDialog(
-    action: PendingLegacyAction,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (note: String, paymentRef: String?) -> Unit
-) {
-    val isPaidAction = action.nextStatus == "PAID"
-    var note by remember(action) {
-        mutableStateOf(
-            when (action.nextStatus) {
-                "APPROVED" -> "Approved — queued for UPI transfer"
-                "PROCESSING" -> "UPI payout initiated"
-                "PAID" -> "UPI payout completed and verified"
-                else -> "Request rejected — reserved coins refunded"
-            }
-        )
-    }
-    var utrRef by remember(action) { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = PureWhite,
-        title = {
-            Text(
-                text = when (action.nextStatus) {
-                    "APPROVED" -> "Approve UPI Withdrawal"
-                    "PROCESSING" -> "Mark as Processing"
-                    else -> "Confirm UPI Payment (Mark Paid)"
-                },
-                color = DeepBlack,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "${action.request.userName} • ${action.request.effectiveCoins} COINS • ${action.request.upiId}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = ElectricBlue
-                )
-                if (isPaidAction) {
-                    GlassTextField(
-                        value = utrRef,
-                        onValueChange = { utrRef = it.trim().take(64) },
-                        label = "Verified UPI UTR / Reference ID *",
-                        placeholder = "e.g. 434512345678",
-                        testTagName = "admin_wd_utr_input"
-                    )
-                }
-                GlassTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = "Admin Note",
-                    singleLine = false,
-                    maxLines = 3,
-                    testTagName = "admin_wd_note_input"
-                )
-            }
-        },
-        confirmButton = {
-            val canConfirm = !busy && (!isPaidAction || utrRef.trim().length >= 4)
-            TextButton(
-                enabled = canConfirm,
-                onClick = { onConfirm(note.trim(), if (isPaidAction) utrRef.trim() else null) },
-                modifier = Modifier.testTag("admin_wd_confirm_button")
-            ) {
-                Text("Confirm", color = ElectricBlue, fontWeight = FontWeight.Bold)
+                Text("Reject & Refund", color = RejectRed, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

@@ -57,6 +57,9 @@ class AdminViewModel(
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
 
+    private val _toastEvent = MutableStateFlow<String?>(null)
+    val toastEvent: StateFlow<String?> = _toastEvent.asStateFlow()
+
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -99,6 +102,10 @@ class AdminViewModel(
 
     fun clearFeedback() {
         _feedback.value = null
+    }
+
+    fun clearToastEvent() {
+        _toastEvent.value = null
     }
 
     fun showFeedback(message: String) {
@@ -207,8 +214,16 @@ class AdminViewModel(
     }
 
     fun adjustWallet(userId: String, amountCoins: Long, credit: Boolean, reason: String) {
-        runAdminAction(if (credit) "+$amountCoins coins credited." else "-$amountCoins coins deducted.") {
+        val msg = if (credit) "+$amountCoins coins added to wallet." else "-$amountCoins coins deducted from wallet."
+        runAdminAction(msg, emitToast = true) {
             adminRepository.adjustUserWallet(userId, amountCoins, credit, reason)
+        }
+    }
+
+    fun deleteUser(user: UserProfile) {
+        val label = user.displayName.ifBlank { user.email.ifBlank { user.id } }
+        runAdminAction("Deleted user data for $label.", emitToast = true) {
+            adminRepository.deleteUserAccountData(user.id)
         }
     }
 
@@ -323,15 +338,16 @@ class AdminViewModel(
         paymentReference: String? = null,
         adminNote: String = ""
     ) {
+        val isApprove = nextStatus == "APPROVED" || nextStatus == "COMPLETED"
         val msg = when {
-            nextStatus == "COMPLETED" && request.isRedeemCode ->
-                "${request.tierLabel} Redeem Code delivered to user!"
-            nextStatus == "COMPLETED" ->
-                "${request.tierLabel} UPI payout marked as Completed!"
+            isApprove && request.isRedeemCode ->
+                "${request.tierLabel} Redeem Code approved & sent to user!"
+            isApprove ->
+                "${request.tierLabel} UPI payout approved!"
             else ->
-                "Payout request rejected and reserved coins refunded."
+                "Payout rejected and reserved coins refunded to user wallet."
         }
-        runAdminAction(msg) {
+        runAdminAction(msg, emitToast = true) {
             adminRepository.fulfillPayoutRequest(
                 request = request,
                 nextStatus = nextStatus,
@@ -390,15 +406,26 @@ class AdminViewModel(
         }
     }
 
-    private fun runAdminAction(successMsg: String, block: suspend () -> Result<Unit>) {
+    private fun runAdminAction(
+        successMsg: String,
+        emitToast: Boolean = false,
+        block: suspend () -> Result<Unit>
+    ) {
         viewModelScope.launch {
             _busy.value = true
             val res = block()
             _busy.value = false
             res.onSuccess {
                 _feedback.value = successMsg
+                if (emitToast) {
+                    _toastEvent.value = successMsg
+                }
             }.onFailure { err ->
-                _feedback.value = friendlyFirestoreMessage(err, "Admin action failed.")
+                val errMsg = friendlyFirestoreMessage(err, "Admin action failed.")
+                _feedback.value = errMsg
+                if (emitToast) {
+                    _toastEvent.value = errMsg
+                }
             }
         }
     }

@@ -32,7 +32,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
@@ -142,11 +144,33 @@ class AdminRepository(
 
     // --- ADMIN REALTIME STREAMS ---
 
-    fun observeAllUsers(adminUid: String): Flow<List<UserProfile>> = observeAdminCollection(
-        collection = "users",
-        adminUid = adminUid,
-        clazz = UserProfile::class.java
-    ) { it.sortedByDescending { u -> u.createdAt ?: Timestamp(0, 0) } }
+    /**
+     * Fetches every document directly from Firestore `users` via addSnapshotListener with no
+     * `createdAt` or `role` query filters so every registered user appears immediately.
+     * Parses each document individually so partial/legacy docs never break the snapshot.
+     */
+    fun observeAllUsers(adminUid: String): Flow<List<UserProfile>> = callbackFlow {
+        if (adminUid.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val registration = db.collection("users").addSnapshotListener { snap, error ->
+            if (error != null) {
+                if (auth.currentUser?.uid == adminUid) {
+                    handleFirestoreError(error, OperationType.LIST, "users")
+                }
+                close(error)
+                return@addSnapshotListener
+            }
+            val parsed = snap?.documents
+                ?.map { doc -> doc.toSafeUserProfile() }
+                ?.sortedByDescending { u -> u.createdAt ?: Timestamp(0, 0) }
+                .orEmpty()
+            trySend(parsed)
+        }
+        awaitClose { registration.remove() }
+    }
 
     fun observeAllTasks(adminUid: String): Flow<List<TaskItem>> = observeAdminCollection(
         collection = "tasks",
@@ -172,22 +196,118 @@ class AdminRepository(
         clazz = ReferralRecord::class.java
     ) { it.sortedByDescending { r -> r.createdAt ?: Timestamp(0, 0) } }
 
+    /**
+     * Observes both `payout_requests` and `withdrawals` directly via addSnapshotListener
+     * with resilient per-document parsing, ordered newest first.
+     */
     fun observeAllWithdrawals(adminUid: String): Flow<List<WithdrawalRequest>> {
-        val payoutFlow = observeAdminCollection(
-            collection = "payout_requests",
-            adminUid = adminUid,
-            clazz = WithdrawalRequest::class.java
-        ) { list -> list.map { it.copy(sourceCollection = "payout_requests") } }
-
-        val legacyFlow = observeAdminCollection(
-            collection = "withdrawals",
-            adminUid = adminUid,
-            clazz = WithdrawalRequest::class.java
-        ) { list -> list.map { it.copy(sourceCollection = "withdrawals") } }
+        val payoutFlow = observeSafeWithdrawalCollection("payout_requests", adminUid)
+        val legacyFlow = observeSafeWithdrawalCollection("withdrawals", adminUid)
 
         return combine(payoutFlow, legacyFlow) { payouts, legacy ->
             (payouts + legacy).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
         }
+    }
+
+    private fun observeSafeWithdrawalCollection(
+        collection: String,
+        adminUid: String
+    ): Flow<List<WithdrawalRequest>> = callbackFlow {
+        if (adminUid.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val registration = db.collection(collection).addSnapshotListener { snap, error ->
+            if (error != null) {
+                if (auth.currentUser?.uid == adminUid) {
+                    handleFirestoreError(error, OperationType.LIST, collection)
+                }
+                close(error)
+                return@addSnapshotListener
+            }
+            val parsed = snap?.documents
+                ?.map { doc -> doc.toSafeWithdrawalRequest(collection) }
+                .orEmpty()
+            trySend(parsed)
+        }
+        awaitClose { registration.remove() }
+    }
+
+    private fun DocumentSnapshot.toSafeUserProfile(): UserProfile {
+        val estimate = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        val docId = id
+        val uid = getString("userId")?.takeIf { it.isNotBlank() } ?: docId
+        val email = getString("email").orEmpty()
+        val displayName = getString("displayName")?.takeIf { it.isNotBlank() }
+            ?: getString("name")?.takeIf { it.isNotBlank() }
+            ?: email.substringBefore("@").takeIf { it.isNotBlank() }
+            ?: "User ${docId.take(6)}"
+        val available = (get("availableBalance") as? Number)?.toLong()
+            ?: (get("coins") as? Number)?.toLong()
+            ?: 0L
+        val reserved = (get("reservedBalance") as? Number)?.toLong() ?: 0L
+        val earned = (get("totalEarned") as? Number)?.toLong() ?: 0L
+        val refEarned = (get("totalReferralEarnings") as? Number)?.toLong() ?: 0L
+        val adsTotal = (get("adsCompletedTotal") as? Number)?.toLong()
+            ?: (get("totalAdsWatched") as? Number)?.toLong()
+            ?: 0L
+        return UserProfile(
+            id = docId,
+            userId = uid,
+            displayName = displayName,
+            email = email,
+            photoUrl = getString("photoUrl"),
+            referralCode = getString("referralCode").orEmpty(),
+            referredByCode = getString("referredByCode"),
+            availableBalance = available,
+            reservedBalance = reserved,
+            totalEarned = earned,
+            totalReferralEarnings = refEarned,
+            adsCompletedTotal = adsTotal,
+            accountBlocked = getBoolean("accountBlocked") == true,
+            activeWithdrawalId = getString("activeWithdrawalId"),
+            lastRedeemCode = getString("lastRedeemCode"),
+            lastAdClaimId = getString("lastAdClaimId"),
+            createdAt = runCatching { getTimestamp("createdAt", estimate) }.getOrNull(),
+            updatedAt = runCatching { getTimestamp("updatedAt", estimate) }.getOrNull()
+        )
+    }
+
+    private fun DocumentSnapshot.toSafeWithdrawalRequest(sourceCollection: String): WithdrawalRequest {
+        val estimate = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        val coinsField = (get("coins") as? Number)?.toLong() ?: 0L
+        val amountCoinsField = (get("amountCoins") as? Number)?.toLong() ?: coinsField
+        val resolvedCoins = if (coinsField > 0L) coinsField else amountCoinsField
+        val amountInrField = (get("amountInr") as? Number)?.toLong() ?: 0L
+        val typeField = getString("type")?.takeIf { it.isNotBlank() } ?: "UPI"
+        val tierLabelField = getString("tierLabel")?.takeIf { it.isNotBlank() }
+            ?: if (amountInrField > 0L) "₹$amountInrField" else ""
+        return WithdrawalRequest(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            userEmail = getString("userEmail").orEmpty(),
+            userName = getString("userName")?.takeIf { it.isNotBlank() }
+                ?: getString("userEmail")?.substringBefore("@")
+                ?: "User",
+            upiId = getString("upiId").orEmpty(),
+            amountCoins = amountCoinsField,
+            type = typeField,
+            tierLabel = tierLabelField,
+            amountInr = amountInrField,
+            coins = resolvedCoins,
+            deliveryContact = getString("deliveryContact"),
+            redeemCode = getString("redeemCode"),
+            status = getString("status")?.takeIf { it.isNotBlank() } ?: "PENDING",
+            amountReserved = getBoolean("amountReserved") ?: true,
+            reservedRefunded = getBoolean("reservedRefunded") == true,
+            paymentReference = getString("paymentReference"),
+            adminNote = getString("adminNote"),
+            paidAt = runCatching { getTimestamp("paidAt", estimate) }.getOrNull(),
+            createdAt = runCatching { getTimestamp("createdAt", estimate) }.getOrNull(),
+            updatedAt = runCatching { getTimestamp("updatedAt", estimate) }.getOrNull(),
+            sourceCollection = sourceCollection
+        )
     }
 
     fun observeAllTransactions(adminUid: String): Flow<List<WalletTransaction>> = observeAdminCollection(
@@ -277,28 +397,29 @@ class AdminRepository(
         return try {
             requireAdminUid()
             require(amountCoins >= 1L) { "Amount must be at least 1 coin." }
-            val cleanReason = reason.trim().ifBlank { "Admin wallet adjustment" }.take(120)
+            val cleanReason = reason.trim().ifBlank {
+                if (credit) "Admin added coins" else "Admin deducted coins"
+            }.take(120)
 
             db.runTransaction { tx ->
                 val userRef = db.collection("users").document(userId)
                 val snap = tx.get(userRef)
-                val currentBalance = snap.getLong("availableBalance") ?: 0L
-                val currentTotal = snap.getLong("totalEarned") ?: 0L
-                val nextBalance = if (credit) {
-                    currentBalance + amountCoins
-                } else {
-                    require(currentBalance >= amountCoins) { "User balance too low for debit." }
-                    currentBalance - amountCoins
+                check(snap.exists()) { "User document not found." }
+                val currentBalance = (snap.get("availableBalance") as? Number)?.toLong() ?: 0L
+                if (!credit) {
+                    require(currentBalance >= amountCoins) {
+                        "User balance ($currentBalance coins) is lower than debit amount ($amountCoins)."
+                    }
                 }
-                val nextTotal = if (credit) currentTotal + amountCoins else currentTotal
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "availableBalance" to nextBalance,
-                        "totalEarned" to nextTotal,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                val updateMap = mutableMapOf<String, Any>(
+                    "availableBalance" to FieldValue.increment(if (credit) amountCoins else -amountCoins),
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (credit) {
+                    updateMap["totalEarned"] = FieldValue.increment(amountCoins)
+                }
+                tx.update(userRef, updateMap)
+
                 val txRef = db.collection("transactions").document()
                 tx.set(
                     txRef,
@@ -329,6 +450,33 @@ class AdminRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Permanently deletes the user's `notifications` subcollection and `users/{userId}` document.
+     */
+    suspend fun deleteUserAccountData(userId: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val adminUid = requireAdminUid()
+            require(userId.isNotBlank()) { "Invalid user ID." }
+            require(userId != adminUid) { "You cannot delete your own active admin account." }
+
+            val userRef = db.collection("users").document(userId)
+            val notifDocs = userRef.collection("notifications").get().await().documents
+            notifDocs.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc -> batch.delete(doc.reference) }
+                batch.commit().await()
+            }
+            userRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -961,8 +1109,9 @@ class AdminRepository(
 
     /**
      * Fulfills or rejects a tiered /payout_requests document (Google Play Redeem Code or UPI Cash).
-     * COMPLETED consumes reservedBalance & delivers redeemCode / paymentReference;
-     * REJECTED refunds reservedBalance -> availableBalance exactly once with a WITHDRAWAL_REFUND ledger entry.
+     * APPROVED/COMPLETED deducts reservedBalance cleanly, delivers redeemCode / paymentReference,
+     * and saves lastRedeemCode on users/{userId};
+     * REJECTED refunds reservedBalance -> availableBalance once with a WITHDRAWAL_REFUND ledger entry.
      */
     suspend fun fulfillPayoutRequest(
         request: WithdrawalRequest,
@@ -971,45 +1120,51 @@ class AdminRepository(
         paymentReference: String? = null,
         adminNote: String = ""
     ): Result<Unit> {
-        val path = "payout_requests/${request.id}"
+        val collection = if (request.sourceCollection == "withdrawals") "withdrawals" else "payout_requests"
+        val path = "$collection/${request.id}"
         return try {
             requireAdminUid()
-            require(nextStatus in listOf("COMPLETED", "REJECTED")) {
+            require(nextStatus in listOf("APPROVED", "COMPLETED", "REJECTED")) {
                 "Unsupported payout status: $nextStatus"
             }
+            val isApprove = nextStatus == "APPROVED" || nextStatus == "COMPLETED"
             val cleanCode = redeemCode?.trim()?.takeIf { it.isNotBlank() }?.take(64)
             val cleanRef = paymentReference?.trim()?.takeIf { it.isNotBlank() }?.take(120)
-            if (nextStatus == "COMPLETED" && request.isRedeemCode) {
+            if (isApprove && request.isRedeemCode) {
                 require(!cleanCode.isNullOrBlank() && cleanCode.length >= 4) {
-                    "Paste the Google Play Redeem Code before approving."
+                    "Enter the Google Play Redeem Code before approving."
                 }
             }
             val cleanNote = adminNote.trim().take(300).ifBlank {
-                if (nextStatus == "COMPLETED") {
-                    if (request.isRedeemCode) "Google Play Redeem Code delivered" else "UPI Cash payout completed"
+                if (isApprove) {
+                    if (request.isRedeemCode) "Google Play Redeem Code delivered" else "UPI Cash payout approved"
                 } else {
                     "Payout request rejected — reserved coins refunded"
                 }
             }
 
             db.runTransaction { tx ->
-                val payoutRef = db.collection("payout_requests").document(request.id)
+                val payoutRef = db.collection(collection).document(request.id)
                 val snap = tx.get(payoutRef)
                 check(snap.exists()) { "Payout request not found." }
 
                 val currentStatus = snap.getString("status") ?: "PENDING"
                 check(currentStatus == "PENDING") { "Payout request is already $currentStatus." }
 
-                val coins = snap.getLong("coins") ?: request.effectiveCoins
-                val amountReserved = snap.getBoolean("amountReserved") == true
+                val coins = (snap.get("coins") as? Number)?.toLong()
+                    ?: (snap.get("amountCoins") as? Number)?.toLong()
+                    ?: request.effectiveCoins
+                val amountReserved = snap.getBoolean("amountReserved") != false
                 val reservedRefunded = snap.getBoolean("reservedRefunded") == true
                 val isRedeem = (snap.getString("type") ?: request.type).equals("REDEEM_CODE", ignoreCase = true)
-                val tierLabel = snap.getString("tierLabel") ?: request.tierLabel
+                val tierLabel = snap.getString("tierLabel")?.takeIf { it.isNotBlank() }
+                    ?: request.tierLabel.ifBlank { "₹${request.amountInr}" }
 
                 val userRef = db.collection("users").document(request.userId)
                 val userSnap = tx.get(userRef)
-                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
-                val currentReserved = userSnap.getLong("reservedBalance") ?: 0L
+                val userExists = userSnap.exists()
+                val currentBalance = (userSnap.get("availableBalance") as? Number)?.toLong() ?: 0L
+                val currentReserved = (userSnap.get("reservedBalance") as? Number)?.toLong() ?: 0L
                 val activeWdId = userSnap.getString("activeWithdrawalId")
 
                 val payoutUpdate = mutableMapOf<String, Any?>(
@@ -1017,27 +1172,36 @@ class AdminRepository(
                     "adminNote" to cleanNote,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (cleanCode != null) payoutUpdate["redeemCode"] = cleanCode
-                if (cleanRef != null) payoutUpdate["paymentReference"] = cleanRef
+                if (cleanCode != null && collection == "payout_requests") {
+                    payoutUpdate["redeemCode"] = cleanCode
+                }
+                if (cleanRef != null) {
+                    payoutUpdate["paymentReference"] = cleanRef
+                }
 
-                if (nextStatus == "COMPLETED") {
+                if (isApprove) {
                     payoutUpdate["paidAt"] = FieldValue.serverTimestamp()
-                    val userUpdate = mutableMapOf<String, Any?>(
-                        "reservedBalance" to (currentReserved - coins).coerceAtLeast(0L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    if (activeWdId == request.id) userUpdate["activeWithdrawalId"] = null
-                    tx.update(userRef, userUpdate)
-                } else {
-                    if (amountReserved && !reservedRefunded) {
-                        payoutUpdate["reservedRefunded"] = true
+                    if (userExists) {
                         val userUpdate = mutableMapOf<String, Any?>(
-                            "availableBalance" to (currentBalance + coins),
                             "reservedBalance" to (currentReserved - coins).coerceAtLeast(0L),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                         if (activeWdId == request.id) userUpdate["activeWithdrawalId"] = null
+                        if (cleanCode != null) userUpdate["lastRedeemCode"] = cleanCode
                         tx.update(userRef, userUpdate)
+                    }
+                } else {
+                    if (amountReserved && !reservedRefunded) {
+                        payoutUpdate["reservedRefunded"] = true
+                        if (userExists) {
+                            val userUpdate = mutableMapOf<String, Any?>(
+                                "availableBalance" to (currentBalance + coins),
+                                "reservedBalance" to (currentReserved - coins).coerceAtLeast(0L),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            if (activeWdId == request.id) userUpdate["activeWithdrawalId"] = null
+                            tx.update(userRef, userUpdate)
+                        }
 
                         val refundTxRef = db.collection("transactions").document("payout_refund_${request.id}")
                         tx.set(
@@ -1052,7 +1216,7 @@ class AdminRepository(
                                 "createdAt" to FieldValue.serverTimestamp()
                             )
                         )
-                    } else if (activeWdId == request.id) {
+                    } else if (userExists && activeWdId == request.id) {
                         tx.update(
                             userRef,
                             mapOf(
@@ -1065,27 +1229,29 @@ class AdminRepository(
 
                 tx.update(payoutRef, payoutUpdate)
 
-                val (notifTitle, notifBody) = if (nextStatus == "COMPLETED") {
-                    if (isRedeem) {
-                        "$tierLabel Play Redeem Code Ready!" to "Your Google Play Redeem Code ($cleanCode) is now ready in Wallet -> Payout History."
+                if (userExists) {
+                    val (notifTitle, notifBody) = if (isApprove) {
+                        if (isRedeem) {
+                            "$tierLabel Play Redeem Code Ready!" to "Your Google Play Redeem Code ($cleanCode) is now ready in Wallet -> Payout History."
+                        } else {
+                            "$tierLabel UPI Cash Approved!" to "Your $tierLabel UPI payout has been approved.${if (cleanRef != null) " UTR: $cleanRef" else ""}"
+                        }
                     } else {
-                        "$tierLabel UPI Cash Paid!" to "Your $tierLabel UPI payout has been transferred.${if (cleanRef != null) " UTR: $cleanRef" else ""}"
+                        "Payout Request Rejected" to "%,d reserved coins were refunded to your available wallet. Note: %s".format(coins, cleanNote)
                     }
-                } else {
-                    "Payout Request Rejected" to "%,d reserved coins were refunded to your available wallet. Note: %s".format(coins, cleanNote)
-                }
 
-                val notifRef = userRef.collection("notifications").document()
-                tx.set(
-                    notifRef,
-                    mapOf(
-                        "title" to notifTitle.take(100),
-                        "body" to notifBody.take(400),
-                        "category" to "WITHDRAWAL",
-                        "read" to false,
-                        "createdAt" to FieldValue.serverTimestamp()
+                    val notifRef = userRef.collection("notifications").document()
+                    tx.set(
+                        notifRef,
+                        mapOf(
+                            "title" to notifTitle.take(100),
+                            "body" to notifBody.take(400),
+                            "category" to "WITHDRAWAL",
+                            "read" to false,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                }
             }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
