@@ -5,11 +5,13 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ads.RewardedAdLoadState
-import com.example.data.ads.RewardedAdManager
+import com.example.data.ads.UnityAdLoadState
+import com.example.data.ads.UnityAdsManager
+import com.example.data.ads.UnitySdkInitState
 import com.example.data.model.AdClaim
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
+import com.example.data.model.PayoutTier
 import com.example.data.model.PromoBanner
 import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
@@ -37,12 +39,18 @@ import kotlinx.coroutines.launch
 sealed interface WalletSuccessEvent {
     data class CodeRedeemed(val code: String, val rewardCoins: Long) : WalletSuccessEvent
     data class WithdrawalSubmitted(val upiId: String, val amountCoins: Long) : WalletSuccessEvent
+    data class PayoutSubmitted(
+        val type: String,
+        val tierLabel: String,
+        val coins: Long,
+        val destination: String
+    ) : WalletSuccessEvent
 }
 
 class MaxTaskViewModel(
     private val repository: MaxTaskRepository,
     val currentUserId: String,
-    val adManager: RewardedAdManager
+    val adManager: UnityAdsManager
 ) : ViewModel() {
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -57,7 +65,9 @@ class MaxTaskViewModel(
     private val _walletSuccessEvent = MutableStateFlow<WalletSuccessEvent?>(null)
     val walletSuccessEvent: StateFlow<WalletSuccessEvent?> = _walletSuccessEvent.asStateFlow()
 
-    val adLoadState: StateFlow<RewardedAdLoadState> = adManager.state
+    val unityInitState: StateFlow<UnitySdkInitState> = adManager.initState
+    val rewardedAdState: StateFlow<UnityAdLoadState> = adManager.rewardedState
+    val interstitialAdState: StateFlow<UnityAdLoadState> = adManager.interstitialState
 
     val profileState: StateFlow<UiState<UserProfile?>> =
         repository.observeUserProfile(currentUserId).toSafeUiState("Failed to load profile")
@@ -130,19 +140,27 @@ class MaxTaskViewModel(
         _statusBanner.value = message
     }
 
-    fun preloadRewardedAd(context: Context) {
+    fun preloadUnityAds(context: Context) {
         val settings = (settingsState.value as? UiState.Success)?.data ?: AppSettings()
-        if (!settings.adsEnabled) return
-        val today = todayDateKey()
-        val claims = (adClaimsState.value as? UiState.Success)?.data.orEmpty()
-        val todayCount = claims.count { it.dateKey == today }
-        val customData = "${today}_${todayCount + 1}"
-        adManager.loadRewardedAd(
-            context = context,
-            adUnitId = settings.effectiveRewardedAdUnitId(),
-            userId = currentUserId,
-            customSessionData = customData
-        )
+        val gameId = settings.effectiveUnityGameId()
+        val testMode = settings.unityTestMode
+
+        if (settings.adsEnabled) {
+            adManager.loadRewardedAd(
+                context = context,
+                gameId = gameId,
+                placementId = settings.effectiveRewardedPlacementId(),
+                testMode = testMode
+            )
+        }
+        if (settings.interstitialAdsEnabled) {
+            adManager.loadInterstitialAd(
+                context = context,
+                gameId = gameId,
+                placementId = settings.effectiveInterstitialPlacementId(),
+                testMode = testMode
+            )
+        }
     }
 
     fun watchRewardedAd(activity: Activity) {
@@ -159,18 +177,26 @@ class MaxTaskViewModel(
         val today = todayDateKey()
         val todayCount = (adClaimsState.value as? UiState.Success)?.data
             ?.count { it.dateKey == today } ?: 0
-        if (todayCount >= settings.dailyAdLimit) {
+        if (!settings.unityTestMode && todayCount >= settings.dailyAdLimit) {
             _statusBanner.value = "Daily ad limit reached (${settings.dailyAdLimit}/${settings.dailyAdLimit}). Resets at midnight UTC."
             return
         }
 
         adManager.showRewardedAd(
             activity = activity,
-            onEarnedReward = { adUnitId ->
+            placementId = settings.effectiveRewardedPlacementId(),
+            onCompletedReward = { placementId, servedInTestMode ->
+                if (settings.unityTestMode || servedInTestMode) {
+                    val testMsg = "Unity Test Ad completed — Test Mode is ON, so no real wallet coins were credited."
+                    _statusBanner.value = testMsg
+                    _errorToast.value = testMsg
+                    preloadUnityAds(activity)
+                    return@showRewardedAd
+                }
                 viewModelScope.launch {
                     _actionBusy.value = true
                     val result = repository.recordVerifiedAdCompletion(
-                        adUnitId = adUnitId,
+                        placementId = placementId,
                         settings = settings,
                         completedTodayCount = todayCount
                     )
@@ -179,21 +205,42 @@ class MaxTaskViewModel(
                         val creditMsg = "+${claim.rewardCoins} Coins credited to your wallet!"
                         _statusBanner.value = creditMsg
                         _errorToast.value = creditMsg
-                        preloadRewardedAd(activity)
+                        preloadUnityAds(activity)
                     }.onFailure { err ->
-                        val errMsg = friendlyFirestoreMessage(err, "Could not credit ad reward.")
+                        val errMsg = friendlyFirestoreMessage(err, "Could not credit Unity ad reward.")
                         _statusBanner.value = errMsg
                         _errorToast.value = errMsg
+                        preloadUnityAds(activity)
                     }
                 }
             },
-            onDismissedWithoutReward = {
-                _statusBanner.value = "Ad closed before completion — watch the full rewarded ad to earn coins."
-                preloadRewardedAd(activity)
+            onSkipped = {
+                _statusBanner.value = "Ad skipped before completion — watch the full Unity Rewarded Ad to earn coins."
+                preloadUnityAds(activity)
             },
             onFailedToShow = { reason ->
                 _statusBanner.value = reason
-                preloadRewardedAd(activity)
+                preloadUnityAds(activity)
+            }
+        )
+    }
+
+    fun showInterstitialAd(activity: Activity) {
+        val settings = (settingsState.value as? UiState.Success)?.data ?: AppSettings()
+        if (!settings.interstitialAdsEnabled) {
+            _statusBanner.value = "Unity Interstitial Ads are disabled in Admin settings."
+            return
+        }
+        adManager.showInterstitialAd(
+            activity = activity,
+            placementId = settings.effectiveInterstitialPlacementId(),
+            onClosed = {
+                _statusBanner.value = "Unity Interstitial Ad closed."
+                preloadUnityAds(activity)
+            },
+            onFailedToShow = { reason ->
+                _statusBanner.value = reason
+                preloadUnityAds(activity)
             }
         )
     }
@@ -280,6 +327,37 @@ class MaxTaskViewModel(
                 )
             }.onFailure { err ->
                 _statusBanner.value = friendlyFirestoreMessage(err, "Withdrawal request failed.")
+            }
+        }
+    }
+
+    fun requestPayoutTier(tier: PayoutTier, upiId: String?, deliveryContact: String?) {
+        val profile = (profileState.value as? UiState.Success)?.data
+        val settings = (settingsState.value as? UiState.Success)?.data ?: AppSettings()
+        if (profile == null) {
+            _statusBanner.value = "Profile still loading. Please retry."
+            return
+        }
+        viewModelScope.launch {
+            _actionBusy.value = true
+            val result = repository.requestPayoutTier(
+                tier = tier,
+                upiIdInput = upiId,
+                deliveryContactInput = deliveryContact,
+                profile = profile,
+                settings = settings
+            )
+            _actionBusy.value = false
+            result.onSuccess { req ->
+                val destination = if (req.isRedeemCode) req.deliveryContact.orEmpty() else req.upiId
+                _walletSuccessEvent.value = WalletSuccessEvent.PayoutSubmitted(
+                    type = req.type,
+                    tierLabel = req.tierLabel,
+                    coins = req.effectiveCoins,
+                    destination = destination
+                )
+            }.onFailure { err ->
+                _statusBanner.value = friendlyFirestoreMessage(err, "Payout request failed.")
             }
         }
     }

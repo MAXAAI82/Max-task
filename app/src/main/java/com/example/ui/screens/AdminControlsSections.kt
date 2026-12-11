@@ -40,8 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
-import com.example.data.model.DEFAULT_ADMOB_APP_ID
-import com.example.data.model.DEFAULT_REWARDED_AD_UNIT_ID
 import com.example.data.model.PromoBanner
 import com.example.data.model.TaskItem
 import com.example.ui.components.GlassCard
@@ -345,7 +343,6 @@ fun AdminGlobalSettingsPanel(
     var rewardPerAd by remember(current) { mutableStateOf(current.rewardPerAd.toString()) }
     var adPlacement by remember(current) { mutableStateOf(current.adPlacement) }
     var adFrequency by remember(current) { mutableStateOf(current.adFrequencyMinutes.toString()) }
-    var adUnitId by remember(current) { mutableStateOf(current.rewardedAdUnitId) }
 
     var referralsEnabled by remember(current) { mutableStateOf(current.referralsEnabled) }
     var referralBonus by remember(current) { mutableStateOf(current.referralBonusCoins.toString()) }
@@ -377,10 +374,14 @@ fun AdminGlobalSettingsPanel(
                 GlassTextField(rewardPerAd, { if (it.all(Char::isDigit)) rewardPerAd = it }, "Coins / Ad", modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassTextField(adPlacement, { adPlacement = it }, "Ad Placement", modifier = Modifier.weight(1.3f))
+                GlassTextField(adPlacement, { adPlacement = it }, "Ad Placement Label", modifier = Modifier.weight(1.3f))
                 GlassTextField(adFrequency, { if (it.all(Char::isDigit)) adFrequency = it }, "Freq (min)", modifier = Modifier.weight(0.7f))
             }
-            GlassTextField(adUnitId, { adUnitId = it }, "AdMob Rewarded Ad Unit ID")
+            Text(
+                text = "Unity Game ID, Placement IDs & Test Mode are configured in the Unity Ads tab.",
+                style = MaterialTheme.typography.labelSmall,
+                color = DarkGrey
+            )
 
             Spacer(Modifier.height(4.dp))
             ToggleRow("Enable Referral Program", referralsEnabled) { referralsEnabled = it }
@@ -454,10 +455,6 @@ fun AdminGlobalSettingsPanel(
                             rewardPerAd = rewardPerAd.toLongOrNull() ?: current.rewardPerAd,
                             adPlacement = adPlacement.trim().ifBlank { "DAILY_ADS_HUB" },
                             adFrequencyMinutes = adFrequency.toLongOrNull() ?: current.adFrequencyMinutes,
-                            admobAppId = current.admobAppId.trim().ifBlank { DEFAULT_ADMOB_APP_ID },
-                            rewardedAdUnitId = adUnitId.trim().ifBlank {
-                                current.rewardedAdUnitId.ifBlank { DEFAULT_REWARDED_AD_UNIT_ID }
-                            },
                             referralsEnabled = referralsEnabled,
                             referralBonusCoins = referralBonus.toLongOrNull() ?: current.referralBonusCoins,
                             referralConditionText = referralCondition.trim().ifBlank { current.referralConditionText },

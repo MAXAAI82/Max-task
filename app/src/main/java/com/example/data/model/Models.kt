@@ -4,12 +4,37 @@ import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-const val DEFAULT_ADMOB_APP_ID = "ca-app-pub-2737340319782301~5895687759"
-const val DEFAULT_REWARDED_AD_UNIT_ID = "ca-app-pub-2737340319782301/6812862804"
-const val DEFAULT_TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
+const val DEFAULT_UNITY_GAME_ID = "800523393"
+const val DEFAULT_UNITY_REWARDED_PLACEMENT_ID = "BP_Rewarded_Android"
+const val DEFAULT_UNITY_INTERSTITIAL_PLACEMENT_ID = "BP_Interstitial_Android"
+const val DEFAULT_UNITY_BANNER_PLACEMENT_ID = "BP_Banner_Android"
+
+@Immutable
+data class PayoutTier(
+    val id: String,
+    val type: String, // "REDEEM_CODE" or "UPI"
+    val tierLabel: String, // "₹10", "₹30", "₹50", "₹80"
+    val amountInr: Long,
+    val coins: Long
+)
+
+val REDEEM_CODE_TIERS: List<PayoutTier> = listOf(
+    PayoutTier(id = "redeem_10", type = "REDEEM_CODE", tierLabel = "₹10", amountInr = 10L, coins = 1_250L),
+    PayoutTier(id = "redeem_30", type = "REDEEM_CODE", tierLabel = "₹30", amountInr = 30L, coins = 3_599L),
+    PayoutTier(id = "redeem_50", type = "REDEEM_CODE", tierLabel = "₹50", amountInr = 50L, coins = 5_999L),
+    PayoutTier(id = "redeem_80", type = "REDEEM_CODE", tierLabel = "₹80", amountInr = 80L, coins = 10_000L)
+)
+
+val UPI_CASH_TIERS: List<PayoutTier> = listOf(
+    PayoutTier(id = "upi_10", type = "UPI", tierLabel = "₹10", amountInr = 10L, coins = 1_250L),
+    PayoutTier(id = "upi_30", type = "UPI", tierLabel = "₹30", amountInr = 30L, coins = 3_599L),
+    PayoutTier(id = "upi_50", type = "UPI", tierLabel = "₹50", amountInr = 50L, coins = 5_999L),
+    PayoutTier(id = "upi_80", type = "UPI", tierLabel = "₹80", amountInr = 80L, coins = 10_000L)
+)
 
 @Immutable
 @Keep
@@ -41,13 +66,17 @@ data class UserProfile(
 data class AppSettings(
     @DocumentId val id: String = "global",
     val adsEnabled: Boolean = true,
+    val interstitialAdsEnabled: Boolean = true,
+    val bannerAdsEnabled: Boolean = true,
     val dailyAdLimit: Long = 10L,
     val rewardPerAd: Long = 20L,
     val adPlacement: String = "DAILY_ADS_HUB",
     val adFrequencyMinutes: Long = 1L,
-    val admobAppId: String = DEFAULT_ADMOB_APP_ID,
-    val rewardedAdUnitId: String = DEFAULT_REWARDED_AD_UNIT_ID,
-    val admobTestMode: Boolean = true,
+    val unityGameId: String = DEFAULT_UNITY_GAME_ID,
+    val unityRewardedPlacementId: String = DEFAULT_UNITY_REWARDED_PLACEMENT_ID,
+    val unityInterstitialPlacementId: String = DEFAULT_UNITY_INTERSTITIAL_PLACEMENT_ID,
+    val unityBannerPlacementId: String = DEFAULT_UNITY_BANNER_PLACEMENT_ID,
+    val unityTestMode: Boolean = true,
     val referralsEnabled: Boolean = true,
     val referralBonusCoins: Long = 100L,
     val referralConditionText: String = "Invited friend signs in and completes their first approved task",
@@ -57,19 +86,23 @@ data class AppSettings(
     val maxRedeemRewardCoins: Long = 10_000L,
     val minWithdrawalCoins: Long = 100L,
     val maxWithdrawalCoins: Long = 50_000L,
-    val withdrawalRulesText: String = "One active UPI request at a time. Funds are reserved on request, paid manually after admin verification, and refunded automatically if rejected.",
+    val withdrawalRulesText: String = "One active payout request at a time. Funds are reserved on request, fulfilled after admin verification, and refunded automatically if rejected.",
     val tasksEnabled: Boolean = true,
     val withdrawalsEnabled: Boolean = true,
     val maintenanceMode: Boolean = false,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun effectiveRewardedAdUnitId(): String {
-        return if (admobTestMode) {
-            DEFAULT_TEST_REWARDED_AD_UNIT_ID
-        } else {
-            rewardedAdUnitId.trim().ifBlank { DEFAULT_REWARDED_AD_UNIT_ID }
-        }
-    }
+    fun effectiveUnityGameId(): String =
+        unityGameId.trim().ifBlank { DEFAULT_UNITY_GAME_ID }
+
+    fun effectiveRewardedPlacementId(): String =
+        unityRewardedPlacementId.trim().ifBlank { DEFAULT_UNITY_REWARDED_PLACEMENT_ID }
+
+    fun effectiveInterstitialPlacementId(): String =
+        unityInterstitialPlacementId.trim().ifBlank { DEFAULT_UNITY_INTERSTITIAL_PLACEMENT_ID }
+
+    fun effectiveBannerPlacementId(): String =
+        unityBannerPlacementId.trim().ifBlank { DEFAULT_UNITY_BANNER_PLACEMENT_ID }
 }
 
 @Immutable
@@ -132,8 +165,8 @@ data class AdClaim(
     val dateKey: String = "",
     val adIndex: Long = 1L,
     val rewardCoins: Long = 0L,
-    val adUnitId: String = DEFAULT_TEST_REWARDED_AD_UNIT_ID,
-    val verificationSource: String = "ADMOB_REWARDED_SDK",
+    val adUnitId: String = DEFAULT_UNITY_REWARDED_PLACEMENT_ID,
+    val verificationSource: String = "UNITY_ADS_REWARDED_SDK",
     val status: String = "VERIFIED", // VERIFIED, CREDITED, PENDING_VERIFICATION, REJECTED
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -195,17 +228,41 @@ data class WithdrawalRequest(
     val userId: String = "",
     val userEmail: String = "",
     val userName: String = "",
+    val type: String = "UPI", // "REDEEM_CODE" or "UPI"
+    val tierLabel: String = "", // "₹10", "₹30", "₹50", "₹80"
+    val amountInr: Long = 0L,
+    val coins: Long = 0L,
     val upiId: String = "",
+    val deliveryContact: String? = null,
+    val redeemCode: String? = null,
     val amountCoins: Long = 0L,
-    val status: String = "PENDING", // PENDING, APPROVED, PROCESSING, PAID, REJECTED
+    val status: String = "PENDING", // PENDING, APPROVED, PROCESSING, PAID, COMPLETED, REJECTED
     val amountReserved: Boolean = false,
     val reservedRefunded: Boolean = false,
     val paymentReference: String? = null,
     val adminNote: String? = null,
     val paidAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @get:Exclude val sourceCollection: String = "withdrawals"
+) {
+    @get:Exclude
+    val effectiveCoins: Long
+        get() = if (coins > 0L) coins else amountCoins
+
+    @get:Exclude
+    val isRedeemCode: Boolean
+        get() = type.equals("REDEEM_CODE", ignoreCase = true)
+
+    @get:Exclude
+    val displayTitle: String
+        get() = when {
+            isRedeemCode && tierLabel.isNotBlank() -> "$tierLabel Redeem Code"
+            !isRedeemCode && tierLabel.isNotBlank() -> "$tierLabel UPI Cash"
+            isRedeemCode -> "Google Play Redeem Code"
+            else -> "UPI Withdrawal"
+        }
+}
 
 @Immutable
 @Keep

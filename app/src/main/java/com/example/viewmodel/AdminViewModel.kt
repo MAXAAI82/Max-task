@@ -316,6 +316,32 @@ class AdminViewModel(
         )
     }
 
+    fun fulfillPayoutRequest(
+        request: WithdrawalRequest,
+        nextStatus: String,
+        redeemCode: String? = null,
+        paymentReference: String? = null,
+        adminNote: String = ""
+    ) {
+        val msg = when {
+            nextStatus == "COMPLETED" && request.isRedeemCode ->
+                "${request.tierLabel} Redeem Code delivered to user!"
+            nextStatus == "COMPLETED" ->
+                "${request.tierLabel} UPI payout marked as Completed!"
+            else ->
+                "Payout request rejected and reserved coins refunded."
+        }
+        runAdminAction(msg) {
+            adminRepository.fulfillPayoutRequest(
+                request = request,
+                nextStatus = nextStatus,
+                redeemCode = redeemCode,
+                paymentReference = paymentReference,
+                adminNote = adminNote
+            )
+        }
+    }
+
     fun saveBanner(
         existingId: String?,
         title: String,
@@ -359,7 +385,7 @@ class AdminViewModel(
     }
 
     fun saveAppSettings(settings: AppSettings) {
-        runAdminAction("Global app settings saved live!") {
+        runAdminAction("Settings saved live to Firestore!") {
             adminRepository.saveAppSettings(settings)
         }
     }

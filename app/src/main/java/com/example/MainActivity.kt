@@ -79,7 +79,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
-import com.example.data.ads.RewardedAdManager
+import com.example.data.ads.UnityAdsManager
 import com.example.data.model.AppSettings
 import com.example.data.model.UiState
 import com.example.data.repository.AdminRepository
@@ -157,7 +157,7 @@ private fun safeGetFirestore(context: android.content.Context): FirebaseFirestor
 }
 
 class MainActivity : ComponentActivity() {
-    private val adManager by lazy { RewardedAdManager() }
+    private val adManager by lazy { UnityAdsManager() }
 
     private fun applyEdgeToEdgeStyle(darkMode: Boolean) {
         if (darkMode) {
@@ -209,9 +209,8 @@ class MainActivity : ComponentActivity() {
             ).show()
         }
 
-        // Note: MobileAds is intentionally initialized lazily on-demand inside RewardedAdManager
-        // (wrapped in try-catch on a background thread) when the user opens Ads or Admin diagnostics,
-        // preventing eager Chromium/WebView startup errors during cold launch.
+        // Unity Ads SDK initializes once lazily via UnityAdsManager using the Game ID and
+        // Test Mode configured in Firestore (/app_settings/global, default Game ID 800523393).
 
         val initialDarkMode = ThemePreferenceStore.isDarkModeEnabled(this)
         applyEdgeToEdgeStyle(initialDarkMode)
@@ -237,7 +236,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MaxTaskAppRoot(
-    adManager: RewardedAdManager,
+    adManager: UnityAdsManager,
     isDarkMode: Boolean,
     onToggleDarkMode: (Boolean) -> Unit
 ) {
@@ -316,7 +315,7 @@ fun MaxTaskAppRoot(
 @Composable
 private fun AuthenticatedMaxTaskShell(
     currentUserId: String,
-    adManager: RewardedAdManager,
+    adManager: UnityAdsManager,
     isDarkMode: Boolean,
     onToggleDarkMode: (Boolean) -> Unit,
     onSignedOut: () -> Unit
@@ -429,7 +428,9 @@ private fun AuthenticatedMaxTaskShell(
     val bannersState by viewModel.bannersState.collectAsStateWithLifecycle()
     val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
-    val adLoadState by viewModel.adLoadState.collectAsStateWithLifecycle()
+    val unityInitState by viewModel.unityInitState.collectAsStateWithLifecycle()
+    val rewardedAdState by viewModel.rewardedAdState.collectAsStateWithLifecycle()
+    val interstitialAdState by viewModel.interstitialAdState.collectAsStateWithLifecycle()
     val walletSuccessEvent by viewModel.walletSuccessEvent.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val errorToast by viewModel.errorToast.collectAsStateWithLifecycle()
@@ -586,11 +587,15 @@ private fun AuthenticatedMaxTaskShell(
                                 "ads" -> AdsScreen(
                                     settings = settings,
                                     adClaims = adClaims,
-                                    adLoadState = adLoadState,
+                                    unityAdsManager = adManager,
+                                    unityInitState = unityInitState,
+                                    rewardedAdState = rewardedAdState,
+                                    interstitialAdState = interstitialAdState,
                                     todayDateKey = viewModel.todayDateKey(),
                                     actionBusy = actionBusy,
-                                    onPreloadAd = { viewModel.preloadRewardedAd(context) },
-                                    onWatchAd = { activity -> viewModel.watchRewardedAd(activity) }
+                                    onPreloadAds = { viewModel.preloadUnityAds(context) },
+                                    onWatchRewardedAd = { activity -> viewModel.watchRewardedAd(activity) },
+                                    onShowInterstitialAd = { activity -> viewModel.showInterstitialAd(activity) }
                                 )
 
                                 "wallet" -> WalletScreen(
@@ -603,8 +608,8 @@ private fun AuthenticatedMaxTaskShell(
                                     transactions = transactions,
                                     successEvent = walletSuccessEvent,
                                     actionBusy = actionBusy,
-                                    onRedeemCode = viewModel::redeemCode,
-                                    onRequestWithdrawal = viewModel::requestWithdrawal,
+                                    onRequestPayoutTier = viewModel::requestPayoutTier,
+                                    onShowMessage = viewModel::showMessage,
                                     onDismissSuccessEvent = viewModel::clearWalletSuccessEvent
                                 )
 
@@ -668,7 +673,7 @@ private fun AdminFlowContainer(
     currentUserId: String,
     currentSettings: AppSettings,
     todayDateKey: String,
-    adManager: RewardedAdManager,
+    adManager: UnityAdsManager,
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
@@ -699,7 +704,8 @@ private fun AdminFlowContainer(
     val sessionState by adminViewModel.sessionState.collectAsStateWithLifecycle()
     val feedback by adminViewModel.feedback.collectAsStateWithLifecycle()
     val busy by adminViewModel.busy.collectAsStateWithLifecycle()
-    val adConfigTestState by adManager.configTestState.collectAsStateWithLifecycle()
+    val unityInitState by adManager.initState.collectAsStateWithLifecycle()
+    val unityConfigTestState by adManager.configTestState.collectAsStateWithLifecycle()
 
     if (sessionState is AdminSessionState.Unlocked) {
         val usersState by adminViewModel.allUsers.collectAsStateWithLifecycle()
@@ -728,7 +734,12 @@ private fun AdminFlowContainer(
             announcements = (annState as? UiState.Success)?.data.orEmpty(),
             settings = currentSettings,
             todayDateKey = todayDateKey,
-            adConfigTestState = adConfigTestState,
+            unityInitState = unityInitState,
+            needsRestartForUnityConfig = adManager.needsRestartForConfig(
+                currentSettings.effectiveUnityGameId(),
+                currentSettings.unityTestMode
+            ),
+            unityConfigTestState = unityConfigTestState,
             feedback = feedback,
             busy = busy,
             onClearFeedback = adminViewModel::clearFeedback,
@@ -745,15 +756,16 @@ private fun AdminFlowContainer(
             onToggleRedeemCodeActive = adminViewModel::toggleRedeemCodeActive,
             onDeleteRedeemCode = adminViewModel::deleteRedeemCode,
             onUpdateWithdrawalStatus = adminViewModel::updateWithdrawalStatus,
+            onFulfillPayoutRequest = adminViewModel::fulfillPayoutRequest,
             onSaveBanner = adminViewModel::saveBanner,
             onDeleteBanner = adminViewModel::deleteBanner,
             onPublishAnnouncement = adminViewModel::publishAnnouncement,
             onDeleteAnnouncement = adminViewModel::deleteAnnouncement,
             onSaveSettings = adminViewModel::saveAppSettings,
-            onTestAdConfig = { adUnitId, isTestMode ->
-                adManager.testAdConfiguration(context, adUnitId, isTestMode)
+            onTestUnityConfig = { gameId, placementId, testMode ->
+                adManager.testUnityConfiguration(context, gameId, placementId, testMode)
             },
-            onResetAdConfigTest = adManager::resetConfigTestState,
+            onResetUnityConfigTest = adManager::resetConfigTestState,
             onExit = onExit
         )
     } else {

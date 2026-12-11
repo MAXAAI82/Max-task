@@ -6,6 +6,10 @@ import com.example.data.model.AdClaim
 import com.example.data.model.AdminSecurityConfig
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
+import com.example.data.model.DEFAULT_UNITY_BANNER_PLACEMENT_ID
+import com.example.data.model.DEFAULT_UNITY_GAME_ID
+import com.example.data.model.DEFAULT_UNITY_INTERSTITIAL_PLACEMENT_ID
+import com.example.data.model.DEFAULT_UNITY_REWARDED_PLACEMENT_ID
 import com.example.data.model.PromoBanner
 import com.example.data.model.RedeemCode
 import com.example.data.model.RedeemRedemption
@@ -30,6 +34,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -167,11 +172,23 @@ class AdminRepository(
         clazz = ReferralRecord::class.java
     ) { it.sortedByDescending { r -> r.createdAt ?: Timestamp(0, 0) } }
 
-    fun observeAllWithdrawals(adminUid: String): Flow<List<WithdrawalRequest>> = observeAdminCollection(
-        collection = "withdrawals",
-        adminUid = adminUid,
-        clazz = WithdrawalRequest::class.java
-    ) { it.sortedByDescending { w -> w.createdAt ?: Timestamp(0, 0) } }
+    fun observeAllWithdrawals(adminUid: String): Flow<List<WithdrawalRequest>> {
+        val payoutFlow = observeAdminCollection(
+            collection = "payout_requests",
+            adminUid = adminUid,
+            clazz = WithdrawalRequest::class.java
+        ) { list -> list.map { it.copy(sourceCollection = "payout_requests") } }
+
+        val legacyFlow = observeAdminCollection(
+            collection = "withdrawals",
+            adminUid = adminUid,
+            clazz = WithdrawalRequest::class.java
+        ) { list -> list.map { it.copy(sourceCollection = "withdrawals") } }
+
+        return combine(payoutFlow, legacyFlow) { payouts, legacy ->
+            (payouts + legacy).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+        }
+    }
 
     fun observeAllTransactions(adminUid: String): Flow<List<WalletTransaction>> = observeAdminCollection(
         collection = "transactions",
@@ -559,7 +576,7 @@ class AdminRepository(
                     claimRef,
                     mapOf(
                         "status" to if (credit) "CREDITED" else "REJECTED",
-                        "verificationSource" to if (credit) "ADMOB_SSV_VERIFIED" else claim.verificationSource,
+                        "verificationSource" to if (credit) "UNITY_ADS_ADMIN_VERIFIED" else claim.verificationSource,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -942,6 +959,143 @@ class AdminRepository(
         }
     }
 
+    /**
+     * Fulfills or rejects a tiered /payout_requests document (Google Play Redeem Code or UPI Cash).
+     * COMPLETED consumes reservedBalance & delivers redeemCode / paymentReference;
+     * REJECTED refunds reservedBalance -> availableBalance exactly once with a WITHDRAWAL_REFUND ledger entry.
+     */
+    suspend fun fulfillPayoutRequest(
+        request: WithdrawalRequest,
+        nextStatus: String,
+        redeemCode: String? = null,
+        paymentReference: String? = null,
+        adminNote: String = ""
+    ): Result<Unit> {
+        val path = "payout_requests/${request.id}"
+        return try {
+            requireAdminUid()
+            require(nextStatus in listOf("COMPLETED", "REJECTED")) {
+                "Unsupported payout status: $nextStatus"
+            }
+            val cleanCode = redeemCode?.trim()?.takeIf { it.isNotBlank() }?.take(64)
+            val cleanRef = paymentReference?.trim()?.takeIf { it.isNotBlank() }?.take(120)
+            if (nextStatus == "COMPLETED" && request.isRedeemCode) {
+                require(!cleanCode.isNullOrBlank() && cleanCode.length >= 4) {
+                    "Paste the Google Play Redeem Code before approving."
+                }
+            }
+            val cleanNote = adminNote.trim().take(300).ifBlank {
+                if (nextStatus == "COMPLETED") {
+                    if (request.isRedeemCode) "Google Play Redeem Code delivered" else "UPI Cash payout completed"
+                } else {
+                    "Payout request rejected — reserved coins refunded"
+                }
+            }
+
+            db.runTransaction { tx ->
+                val payoutRef = db.collection("payout_requests").document(request.id)
+                val snap = tx.get(payoutRef)
+                check(snap.exists()) { "Payout request not found." }
+
+                val currentStatus = snap.getString("status") ?: "PENDING"
+                check(currentStatus == "PENDING") { "Payout request is already $currentStatus." }
+
+                val coins = snap.getLong("coins") ?: request.effectiveCoins
+                val amountReserved = snap.getBoolean("amountReserved") == true
+                val reservedRefunded = snap.getBoolean("reservedRefunded") == true
+                val isRedeem = (snap.getString("type") ?: request.type).equals("REDEEM_CODE", ignoreCase = true)
+                val tierLabel = snap.getString("tierLabel") ?: request.tierLabel
+
+                val userRef = db.collection("users").document(request.userId)
+                val userSnap = tx.get(userRef)
+                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
+                val currentReserved = userSnap.getLong("reservedBalance") ?: 0L
+                val activeWdId = userSnap.getString("activeWithdrawalId")
+
+                val payoutUpdate = mutableMapOf<String, Any?>(
+                    "status" to nextStatus,
+                    "adminNote" to cleanNote,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanCode != null) payoutUpdate["redeemCode"] = cleanCode
+                if (cleanRef != null) payoutUpdate["paymentReference"] = cleanRef
+
+                if (nextStatus == "COMPLETED") {
+                    payoutUpdate["paidAt"] = FieldValue.serverTimestamp()
+                    val userUpdate = mutableMapOf<String, Any?>(
+                        "reservedBalance" to (currentReserved - coins).coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (activeWdId == request.id) userUpdate["activeWithdrawalId"] = null
+                    tx.update(userRef, userUpdate)
+                } else {
+                    if (amountReserved && !reservedRefunded) {
+                        payoutUpdate["reservedRefunded"] = true
+                        val userUpdate = mutableMapOf<String, Any?>(
+                            "availableBalance" to (currentBalance + coins),
+                            "reservedBalance" to (currentReserved - coins).coerceAtLeast(0L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (activeWdId == request.id) userUpdate["activeWithdrawalId"] = null
+                        tx.update(userRef, userUpdate)
+
+                        val refundTxRef = db.collection("transactions").document("payout_refund_${request.id}")
+                        tx.set(
+                            refundTxRef,
+                            mapOf(
+                                "userId" to request.userId,
+                                "type" to "WITHDRAWAL_REFUND",
+                                "direction" to "CREDIT",
+                                "amountCoins" to coins,
+                                "title" to "$tierLabel Payout Refunded".take(120),
+                                "referenceId" to request.id,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    } else if (activeWdId == request.id) {
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "activeWithdrawalId" to null,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+
+                tx.update(payoutRef, payoutUpdate)
+
+                val (notifTitle, notifBody) = if (nextStatus == "COMPLETED") {
+                    if (isRedeem) {
+                        "$tierLabel Play Redeem Code Ready!" to "Your Google Play Redeem Code ($cleanCode) is now ready in Wallet -> Payout History."
+                    } else {
+                        "$tierLabel UPI Cash Paid!" to "Your $tierLabel UPI payout has been transferred.${if (cleanRef != null) " UTR: $cleanRef" else ""}"
+                    }
+                } else {
+                    "Payout Request Rejected" to "%,d reserved coins were refunded to your available wallet. Note: %s".format(coins, cleanNote)
+                }
+
+                val notifRef = userRef.collection("notifications").document()
+                tx.set(
+                    notifRef,
+                    mapOf(
+                        "title" to notifTitle.take(100),
+                        "body" to notifBody.take(400),
+                        "category" to "WITHDRAWAL",
+                        "read" to false,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun reviewWithdrawal(
         request: WithdrawalRequest,
         approve: Boolean,
@@ -1077,25 +1231,39 @@ class AdminRepository(
         val path = "app_settings/global"
         return try {
             requireAdminUid()
-            val cleanAppId = settings.admobAppId.trim()
-            val cleanUnitId = settings.rewardedAdUnitId.trim()
-            require(ADMOB_APP_ID_REGEX.matches(cleanAppId)) {
-                "Invalid ADMOB_APP_ID format. Expected ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX."
+            val cleanGameId = settings.unityGameId.trim().ifBlank { DEFAULT_UNITY_GAME_ID }
+            val cleanRewarded = settings.unityRewardedPlacementId.trim().ifBlank { DEFAULT_UNITY_REWARDED_PLACEMENT_ID }
+            val cleanInterstitial = settings.unityInterstitialPlacementId.trim().ifBlank { DEFAULT_UNITY_INTERSTITIAL_PLACEMENT_ID }
+            val cleanBanner = settings.unityBannerPlacementId.trim().ifBlank { DEFAULT_UNITY_BANNER_PLACEMENT_ID }
+
+            require(UNITY_GAME_ID_REGEX.matches(cleanGameId)) {
+                "Invalid Unity Android Game ID. Expected numeric ID (4–20 digits), e.g. $DEFAULT_UNITY_GAME_ID."
             }
-            require(ADMOB_AD_UNIT_REGEX.matches(cleanUnitId)) {
-                "Invalid REWARDED_AD_UNIT_ID format. Expected ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX."
+            require(UNITY_PLACEMENT_REGEX.matches(cleanRewarded)) {
+                "Invalid Unity Rewarded Placement ID. Expected e.g. $DEFAULT_UNITY_REWARDED_PLACEMENT_ID."
             }
+            require(UNITY_PLACEMENT_REGEX.matches(cleanInterstitial)) {
+                "Invalid Unity Interstitial Placement ID. Expected e.g. $DEFAULT_UNITY_INTERSTITIAL_PLACEMENT_ID."
+            }
+            require(UNITY_PLACEMENT_REGEX.matches(cleanBanner)) {
+                "Invalid Unity Banner Placement ID. Expected e.g. $DEFAULT_UNITY_BANNER_PLACEMENT_ID."
+            }
+
             val minWd = settings.minWithdrawalCoins.coerceIn(1L, 1_000_000L)
             val maxWd = settings.maxWithdrawalCoins.coerceIn(minWd, 10_000_000L)
             val payload = mapOf(
                 "adsEnabled" to settings.adsEnabled,
+                "interstitialAdsEnabled" to settings.interstitialAdsEnabled,
+                "bannerAdsEnabled" to settings.bannerAdsEnabled,
                 "dailyAdLimit" to settings.dailyAdLimit.coerceIn(0L, 100L),
                 "rewardPerAd" to settings.rewardPerAd.coerceIn(0L, 10_000L),
                 "adPlacement" to settings.adPlacement.trim().ifBlank { "DAILY_ADS_HUB" }.take(60),
                 "adFrequencyMinutes" to settings.adFrequencyMinutes.coerceIn(0L, 1440L),
-                "admobAppId" to cleanAppId.take(120),
-                "rewardedAdUnitId" to cleanUnitId.take(120),
-                "admobTestMode" to settings.admobTestMode,
+                "unityGameId" to cleanGameId.take(20),
+                "unityRewardedPlacementId" to cleanRewarded.take(80),
+                "unityInterstitialPlacementId" to cleanInterstitial.take(80),
+                "unityBannerPlacementId" to cleanBanner.take(80),
+                "unityTestMode" to settings.unityTestMode,
                 "referralsEnabled" to settings.referralsEnabled,
                 "referralBonusCoins" to settings.referralBonusCoins.coerceIn(0L, 100_000L),
                 "referralConditionText" to settings.referralConditionText.trim().ifBlank { "Complete first approved task" }.take(240),
@@ -1106,13 +1274,14 @@ class AdminRepository(
                 "minWithdrawalCoins" to minWd,
                 "maxWithdrawalCoins" to maxWd,
                 "withdrawalRulesText" to settings.withdrawalRulesText.trim().ifBlank {
-                    "One active UPI request at a time. Funds are reserved and paid after admin verification."
+                    "One active payout request at a time. Funds are reserved and paid after admin verification."
                 }.take(400),
                 "tasksEnabled" to settings.tasksEnabled,
                 "withdrawalsEnabled" to settings.withdrawalsEnabled,
                 "maintenanceMode" to settings.maintenanceMode,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            // Full overwrite ensures /app_settings/global contains only Unity Ads configuration fields
             db.collection("app_settings").document("global").set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1124,8 +1293,8 @@ class AdminRepository(
     }
 
     private companion object {
-        val ADMOB_APP_ID_REGEX = Regex("^ca-app-pub-[0-9]+~[0-9]+$")
-        val ADMOB_AD_UNIT_REGEX = Regex("^ca-app-pub-[0-9]+/[0-9]+$")
+        val UNITY_GAME_ID_REGEX = Regex("^[0-9]{4,20}$")
+        val UNITY_PLACEMENT_REGEX = Regex("^[A-Za-z0-9_\\-]{2,80}$")
         val REDEEM_CODE_REGEX = Regex("^[A-Z0-9_\\-]{3,24}$")
     }
 }

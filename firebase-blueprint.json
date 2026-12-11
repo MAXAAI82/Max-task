@@ -28,17 +28,21 @@
     },
     "AppSettings": {
       "title": "AppSettings",
-      "description": "Global admin-controlled platform settings for ads, referrals, redeem codes, tasks, and UPI withdrawals",
+      "description": "Global admin-controlled platform settings for Unity Ads, referrals, redeem codes, tasks, and payouts",
       "type": "object",
       "properties": {
-        "adsEnabled": { "type": "boolean" },
+        "adsEnabled": { "type": "boolean", "description": "Enable/Disable Unity Rewarded Ads" },
+        "interstitialAdsEnabled": { "type": "boolean", "description": "Enable/Disable Unity Interstitial Ads" },
+        "bannerAdsEnabled": { "type": "boolean", "description": "Enable/Disable Unity Banner Ads" },
         "dailyAdLimit": { "type": "integer" },
         "rewardPerAd": { "type": "integer" },
         "adPlacement": { "type": "string" },
         "adFrequencyMinutes": { "type": "integer" },
-        "admobAppId": { "type": "string", "description": "Admin-managed AdMob App ID (build-time Manifest ID)" },
-        "rewardedAdUnitId": { "type": "string", "description": "Live Rewarded Ad Unit ID fetched dynamically" },
-        "admobTestMode": { "type": "boolean", "description": "Uses Google official test rewarded ad unit during development" },
+        "unityGameId": { "type": "string", "description": "Unity Ads Android Game ID (default 800523393)" },
+        "unityRewardedPlacementId": { "type": "string", "description": "Unity Rewarded Placement ID (BP_Rewarded_Android)" },
+        "unityInterstitialPlacementId": { "type": "string", "description": "Unity Interstitial Placement ID (BP_Interstitial_Android)" },
+        "unityBannerPlacementId": { "type": "string", "description": "Unity Banner Placement ID (BP_Banner_Android)" },
+        "unityTestMode": { "type": "boolean", "description": "When true, uses official Unity test ads and blocks real coin rewards" },
         "referralsEnabled": { "type": "boolean" },
         "referralBonusCoins": { "type": "integer" },
         "referralConditionText": { "type": "string" },
@@ -56,13 +60,17 @@
       },
       "required": [
         "adsEnabled",
+        "interstitialAdsEnabled",
+        "bannerAdsEnabled",
         "dailyAdLimit",
         "rewardPerAd",
         "adPlacement",
         "adFrequencyMinutes",
-        "admobAppId",
-        "rewardedAdUnitId",
-        "admobTestMode",
+        "unityGameId",
+        "unityRewardedPlacementId",
+        "unityInterstitialPlacementId",
+        "unityBannerPlacementId",
+        "unityTestMode",
         "referralsEnabled",
         "referralBonusCoins",
         "referralConditionText",
@@ -98,6 +106,7 @@
         "accountBlocked": { "type": "boolean" },
         "activeWithdrawalId": { "type": "string" },
         "lastRedeemCode": { "type": "string" },
+        "lastAdClaimId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -234,16 +243,16 @@
     },
     "AdClaim": {
       "title": "AdClaim",
-      "description": "Daily rewarded ad completion record with deterministic slot ID",
+      "description": "Daily Unity Ads rewarded completion record with deterministic slot ID",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "dateKey": { "type": "string" },
         "adIndex": { "type": "integer" },
         "rewardCoins": { "type": "integer" },
-        "adUnitId": { "type": "string" },
-        "verificationSource": { "type": "string", "enum": ["ADMOB_REWARDED_SDK", "ADMOB_SSV_VERIFIED"] },
-        "status": { "type": "string", "enum": ["PENDING_VERIFICATION", "CREDITED", "REJECTED"] },
+        "adUnitId": { "type": "string", "description": "Unity Rewarded Placement ID (BP_Rewarded_Android)" },
+        "verificationSource": { "type": "string", "enum": ["UNITY_ADS_REWARDED_SDK", "UNITY_ADS_ADMIN_VERIFIED"] },
+        "status": { "type": "string", "enum": ["PENDING_VERIFICATION", "VERIFIED", "CREDITED", "REJECTED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -286,7 +295,7 @@
     },
     "WithdrawalRequest": {
       "title": "WithdrawalRequest",
-      "description": "User UPI withdrawal request with balance reservation and manual payout verification",
+      "description": "Legacy user UPI withdrawal request with balance reservation and manual payout verification",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -308,6 +317,47 @@
         "userEmail",
         "userName",
         "upiId",
+        "amountCoins",
+        "status",
+        "amountReserved",
+        "reservedRefunded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PayoutRequest": {
+      "title": "PayoutRequest",
+      "description": "Tiered Google Play Redeem Code or UPI Cash payout request with atomic balance reservation",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "type": { "type": "string", "enum": ["REDEEM_CODE", "UPI"] },
+        "tierLabel": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "coins": { "type": "integer" },
+        "amountCoins": { "type": "integer" },
+        "upiId": { "type": "string" },
+        "deliveryContact": { "type": "string" },
+        "redeemCode": { "type": "string" },
+        "paymentReference": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "REJECTED"] },
+        "amountReserved": { "type": "boolean" },
+        "reservedRefunded": { "type": "boolean" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "type",
+        "tierLabel",
+        "amountInr",
+        "coins",
         "amountCoins",
         "status",
         "amountReserved",
@@ -431,7 +481,7 @@
     },
     "/ad_claims/{claimId}": {
       "schema": { "$ref": "#/entities/AdClaim" },
-      "description": "Daily rewarded ad completions keyed by {userId}_{dateKey}_{adIndex}"
+      "description": "Daily Unity rewarded ad completions keyed by {userId}_{dateKey}_{adIndex}"
     },
     "/referrals/{referredUserId}": {
       "schema": { "$ref": "#/entities/ReferralRecord" },
@@ -439,7 +489,11 @@
     },
     "/withdrawals/{withdrawalId}": {
       "schema": { "$ref": "#/entities/WithdrawalRequest" },
-      "description": "UPI withdrawal requests with reservation and manual payout verification"
+      "description": "Legacy UPI withdrawal requests with reservation and manual payout verification"
+    },
+    "/payout_requests/{payoutId}": {
+      "schema": { "$ref": "#/entities/PayoutRequest" },
+      "description": "Tiered Google Play Redeem Code and UPI Cash payout requests"
     },
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/WalletTransaction" },

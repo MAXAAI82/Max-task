@@ -21,6 +21,10 @@ service cloud.firestore {
       return code is string && code.size() >= 3 && code.size() <= 24 && code.matches('^[A-Z0-9_\\-]+$');
     }
 
+    function isValidUnityPlacement(id) {
+      return id is string && id.size() >= 2 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -67,29 +71,37 @@ service cloud.firestore {
 
     function isValidAppSettings(data) {
       return data.keys().hasAll([
-          'adsEnabled', 'dailyAdLimit', 'rewardPerAd', 'adPlacement', 'adFrequencyMinutes',
-          'admobAppId', 'rewardedAdUnitId', 'admobTestMode',
+          'adsEnabled', 'interstitialAdsEnabled', 'bannerAdsEnabled',
+          'dailyAdLimit', 'rewardPerAd', 'adPlacement', 'adFrequencyMinutes',
+          'unityGameId', 'unityRewardedPlacementId', 'unityInterstitialPlacementId',
+          'unityBannerPlacementId', 'unityTestMode',
           'referralsEnabled', 'referralBonusCoins', 'referralConditionText',
           'maxReferralRewards', 'redeemEnabled', 'defaultRedeemExpiryDays', 'maxRedeemRewardCoins',
           'minWithdrawalCoins', 'maxWithdrawalCoins', 'withdrawalRulesText',
           'tasksEnabled', 'withdrawalsEnabled', 'maintenanceMode', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'adsEnabled', 'dailyAdLimit', 'rewardPerAd', 'adPlacement', 'adFrequencyMinutes',
-          'admobAppId', 'rewardedAdUnitId', 'admobTestMode',
+          'adsEnabled', 'interstitialAdsEnabled', 'bannerAdsEnabled',
+          'dailyAdLimit', 'rewardPerAd', 'adPlacement', 'adFrequencyMinutes',
+          'unityGameId', 'unityRewardedPlacementId', 'unityInterstitialPlacementId',
+          'unityBannerPlacementId', 'unityTestMode',
           'referralsEnabled', 'referralBonusCoins', 'referralConditionText',
           'maxReferralRewards', 'redeemEnabled', 'defaultRedeemExpiryDays', 'maxRedeemRewardCoins',
           'minWithdrawalCoins', 'maxWithdrawalCoins', 'withdrawalRulesText',
           'tasksEnabled', 'withdrawalsEnabled', 'maintenanceMode', 'updatedAt'
         ]) &&
         data.adsEnabled is bool &&
+        data.interstitialAdsEnabled is bool &&
+        data.bannerAdsEnabled is bool &&
         data.dailyAdLimit is int && data.dailyAdLimit >= 0 && data.dailyAdLimit <= 100 &&
         data.rewardPerAd is int && data.rewardPerAd >= 0 && data.rewardPerAd <= 10000 &&
         data.adPlacement is string && data.adPlacement.size() >= 1 && data.adPlacement.size() <= 60 &&
         data.adFrequencyMinutes is int && data.adFrequencyMinutes >= 0 && data.adFrequencyMinutes <= 1440 &&
-        data.admobAppId is string && data.admobAppId.size() >= 10 && data.admobAppId.size() <= 120 && data.admobAppId.matches('^ca-app-pub-[0-9]+~[0-9]+$') &&
-        data.rewardedAdUnitId is string && data.rewardedAdUnitId.size() >= 10 && data.rewardedAdUnitId.size() <= 120 && data.rewardedAdUnitId.matches('^ca-app-pub-[0-9]+/[0-9]+$') &&
-        data.admobTestMode is bool &&
+        data.unityGameId is string && data.unityGameId.size() >= 4 && data.unityGameId.size() <= 20 && data.unityGameId.matches('^[0-9]+$') &&
+        isValidUnityPlacement(data.unityRewardedPlacementId) &&
+        isValidUnityPlacement(data.unityInterstitialPlacementId) &&
+        isValidUnityPlacement(data.unityBannerPlacementId) &&
+        data.unityTestMode is bool &&
         data.referralsEnabled is bool &&
         data.referralBonusCoins is int && data.referralBonusCoins >= 0 && data.referralBonusCoins <= 100000 &&
         data.referralConditionText is string && data.referralConditionText.size() >= 1 && data.referralConditionText.size() <= 240 &&
@@ -239,8 +251,8 @@ service cloud.firestore {
         data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.adIndex is int && data.adIndex >= 1 && data.adIndex <= 100 &&
         data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 10000 &&
-        data.adUnitId is string && data.adUnitId.size() >= 5 && data.adUnitId.size() <= 120 &&
-        data.verificationSource in ['ADMOB_REWARDED_SDK', 'ADMOB_SSV_VERIFIED'] &&
+        isValidUnityPlacement(data.adUnitId) &&
+        data.verificationSource in ['UNITY_ADS_REWARDED_SDK', 'UNITY_ADS_ADMIN_VERIFIED'] &&
         data.status in ['PENDING_VERIFICATION', 'VERIFIED', 'CREDITED', 'REJECTED'] &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -293,6 +305,57 @@ service cloud.firestore {
       return (prevStatus == 'PENDING' && nextStatus in ['APPROVED', 'REJECTED']) ||
         (prevStatus == 'APPROVED' && nextStatus in ['PROCESSING', 'PAID', 'REJECTED']) ||
         (prevStatus == 'PROCESSING' && nextStatus in ['PAID', 'REJECTED']);
+    }
+
+    function isValidPayoutTier(amountInr, coins) {
+      return (amountInr == 10 && coins == 1250) ||
+        (amountInr == 30 && coins == 3599) ||
+        (amountInr == 50 && coins == 5999) ||
+        (amountInr == 80 && coins == 10000);
+    }
+
+    function isValidPayoutRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'type', 'tierLabel',
+          'amountInr', 'coins', 'amountCoins', 'status',
+          'amountReserved', 'reservedRefunded', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'type', 'tierLabel',
+          'amountInr', 'coins', 'amountCoins', 'upiId', 'deliveryContact',
+          'redeemCode', 'paymentReference', 'adminNote', 'status',
+          'amountReserved', 'reservedRefunded', 'paidAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+        data.type in ['REDEEM_CODE', 'UPI'] &&
+        data.tierLabel is string && data.tierLabel.size() >= 2 && data.tierLabel.size() <= 16 &&
+        data.amountInr is int && data.coins is int && data.amountCoins is int &&
+        data.coins == data.amountCoins &&
+        isValidPayoutTier(data.amountInr, data.coins) &&
+        data.status in ['PENDING', 'COMPLETED', 'REJECTED'] &&
+        data.amountReserved is bool &&
+        data.reservedRefunded is bool &&
+        (
+          (data.type == 'REDEEM_CODE' &&
+            'deliveryContact' in data && data.deliveryContact is string &&
+            data.deliveryContact.size() >= 3 && data.deliveryContact.size() <= 120 &&
+            (!('upiId' in data) || data.upiId == null || data.upiId == '')
+          ) ||
+          (data.type == 'UPI' &&
+            'upiId' in data && data.upiId is string &&
+            data.upiId.size() >= 5 && data.upiId.size() <= 100 &&
+            data.upiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$') &&
+            (!('deliveryContact' in data) || data.deliveryContact == null || data.deliveryContact == '')
+          )
+        ) &&
+        (!('redeemCode' in data) || data.redeemCode == null || (data.redeemCode is string && data.redeemCode.size() >= 4 && data.redeemCode.size() <= 64)) &&
+        (!('paymentReference' in data) || data.paymentReference == null || (data.paymentReference is string && data.paymentReference.size() <= 120)) &&
+        (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('paidAt' in data) || data.paidAt == null || isValidTimestamp(data.paidAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
     }
 
     function isValidTransaction(data) {
@@ -378,17 +441,27 @@ service cloud.firestore {
 
     function isValidWithdrawalBalanceDelta(userId, wid, prev, data) {
       let wdPath = /databases/$(database)/documents/withdrawals/$(wid);
-      let wdAfter = getAfter(wdPath).data;
+      let payoutPath = /databases/$(database)/documents/payout_requests/$(wid);
       let prevReserved = ('reservedBalance' in prev && prev.reservedBalance is int) ? prev.reservedBalance : 0;
-      let txPath = /databases/$(database)/documents/transactions/$('wd_req_' + wid);
-      return !exists(wdPath) &&
-        existsAfter(wdPath) &&
-        wdAfter.userId == userId &&
-        wdAfter.status == 'PENDING' &&
-        data.availableBalance == prev.availableBalance - wdAfter.amountCoins &&
+      return (
+        !exists(payoutPath) &&
+        existsAfter(payoutPath) &&
+        getAfter(payoutPath).data.userId == userId &&
+        getAfter(payoutPath).data.status == 'PENDING' &&
+        data.availableBalance == prev.availableBalance - getAfter(payoutPath).data.coins &&
         data.availableBalance >= 0 &&
-        data.reservedBalance == prevReserved + wdAfter.amountCoins &&
-        existsAfter(txPath);
+        data.reservedBalance == prevReserved + getAfter(payoutPath).data.coins &&
+        existsAfter(/databases/$(database)/documents/transactions/$('payout_req_' + wid))
+      ) || (
+        !exists(wdPath) &&
+        existsAfter(wdPath) &&
+        getAfter(wdPath).data.userId == userId &&
+        getAfter(wdPath).data.status == 'PENDING' &&
+        data.availableBalance == prev.availableBalance - getAfter(wdPath).data.amountCoins &&
+        data.availableBalance >= 0 &&
+        data.reservedBalance == prevReserved + getAfter(wdPath).data.amountCoins &&
+        existsAfter(/databases/$(database)/documents/transactions/$('wd_req_' + wid))
+      );
     }
 
     function isAtomicUserWithdrawalReserve(userId) {
@@ -517,7 +590,6 @@ service cloud.firestore {
     }
 
     match /redeem_codes/{code} {
-      // Users can look up a single exact code they enter; only admins can list all codes
       allow get: if isSignedIn() && isValidRedeemCodeId(code);
       allow list: if isAdmin();
 
@@ -615,28 +687,24 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(claimId) && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
+      // Real wallet credits ONLY allowed when Unity Production Mode is enabled (unityTestMode == false)
       allow create: if isSignedIn() &&
         isValidId(claimId) &&
         isValidAdClaim(incoming()) &&
         claimId == request.auth.uid + '_' + incoming().dateKey + '_' + string(incoming().adIndex) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'VERIFIED' &&
-        incoming().verificationSource == 'ADMOB_REWARDED_SDK' &&
+        incoming().verificationSource == 'UNITY_ADS_REWARDED_SDK' &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountBlocked == false &&
         getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastAdClaimId == claimId &&
         getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance + incoming().rewardCoins &&
         existsAfter(/databases/$(database)/documents/transactions/$('ad_' + claimId)) &&
-        (
-          exists(/databases/$(database)/documents/app_settings/global) ? (
-            get(/databases/$(database)/documents/app_settings/global).data.adsEnabled == true &&
-            incoming().adIndex <= get(/databases/$(database)/documents/app_settings/global).data.dailyAdLimit &&
-            incoming().rewardCoins == get(/databases/$(database)/documents/app_settings/global).data.rewardPerAd
-          ) : (
-            incoming().adIndex <= 10 &&
-            incoming().rewardCoins == 20
-          )
-        );
+        exists(/databases/$(database)/documents/app_settings/global) &&
+        get(/databases/$(database)/documents/app_settings/global).data.adsEnabled == true &&
+        get(/databases/$(database)/documents/app_settings/global).data.unityTestMode == false &&
+        incoming().adIndex <= get(/databases/$(database)/documents/app_settings/global).data.dailyAdLimit &&
+        incoming().rewardCoins == get(/databases/$(database)/documents/app_settings/global).data.rewardPerAd;
 
       allow update: if isAdmin() &&
         isValidId(claimId) &&
@@ -678,6 +746,47 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         existing().status == 'PENDING' &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'bonusCoins', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /payout_requests/{payoutId} {
+      allow get: if isSignedIn() && isValidId(payoutId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(payoutId) &&
+        isValidPayoutRequest(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().amountReserved == true &&
+        incoming().reservedRefunded == false &&
+        (!('redeemCode' in incoming()) || incoming().redeemCode == null) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountBlocked == false &&
+        (!('activeWithdrawalId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeWithdrawalId == null) &&
+        incoming().coins <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.availableBalance - incoming().coins &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeWithdrawalId == payoutId &&
+        (
+          !exists(/databases/$(database)/documents/app_settings/global) ||
+          get(/databases/$(database)/documents/app_settings/global).data.withdrawalsEnabled == true
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(payoutId) &&
+        isValidPayoutRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().type == existing().type &&
+        incoming().coins == existing().coins &&
+        incoming().amountInr == existing().amountInr &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'PENDING' &&
+        incoming().status in ['COMPLETED', 'REJECTED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'redeemCode', 'paymentReference', 'adminNote', 'reservedRefunded', 'paidAt', 'updatedAt'
+        ]);
 
       allow delete: if false;
     }
@@ -740,6 +849,16 @@ service cloud.firestore {
             !exists(/databases/$(database)/documents/redeem_redemptions/$(incoming().referenceId)) &&
             existsAfter(/databases/$(database)/documents/redeem_redemptions/$(incoming().referenceId)) &&
             incoming().amountCoins == getAfter(/databases/$(database)/documents/redeem_redemptions/$(incoming().referenceId)).data.rewardCoins
+          ) ||
+          (
+            isSignedIn() &&
+            incoming().userId == request.auth.uid &&
+            incoming().type == 'WITHDRAWAL' &&
+            incoming().direction == 'DEBIT' &&
+            txId == 'payout_req_' + incoming().referenceId &&
+            !exists(/databases/$(database)/documents/payout_requests/$(incoming().referenceId)) &&
+            existsAfter(/databases/$(database)/documents/payout_requests/$(incoming().referenceId)) &&
+            incoming().amountCoins == getAfter(/databases/$(database)/documents/payout_requests/$(incoming().referenceId)).data.coins
           ) ||
           (
             isSignedIn() &&

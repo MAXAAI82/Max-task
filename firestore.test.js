@@ -87,16 +87,20 @@ function validUserPayload(uid, code = "MXALICE1") {
   };
 }
 
-function validAppSettings(ts = pastDate(5000)) {
+function validAppSettings(ts = pastDate(5000), overrides = {}) {
   return {
     adsEnabled: true,
+    interstitialAdsEnabled: true,
+    bannerAdsEnabled: true,
     dailyAdLimit: 2,
     rewardPerAd: 25,
     adPlacement: "DAILY_ADS_HUB",
     adFrequencyMinutes: 1,
-    admobAppId: "ca-app-pub-2737340319782301~5895687759",
-    rewardedAdUnitId: "ca-app-pub-2737340319782301/6812862804",
-    admobTestMode: true,
+    unityGameId: "800523393",
+    unityRewardedPlacementId: "BP_Rewarded_Android",
+    unityInterstitialPlacementId: "BP_Interstitial_Android",
+    unityBannerPlacementId: "BP_Banner_Android",
+    unityTestMode: false,
     referralsEnabled: true,
     referralBonusCoins: 100,
     referralConditionText: "Friend completes first verified task",
@@ -106,11 +110,12 @@ function validAppSettings(ts = pastDate(5000)) {
     maxRedeemRewardCoins: 10000,
     minWithdrawalCoins: 100,
     maxWithdrawalCoins: 5000,
-    withdrawalRulesText: "One active UPI request at a time. Funds are reserved and paid after admin verification.",
+    withdrawalRulesText: "One active payout request at a time. Funds are reserved and paid after admin verification.",
     tasksEnabled: true,
     withdrawalsEnabled: true,
     maintenanceMode: false,
     updatedAt: ts,
+    ...overrides,
   };
 }
 
@@ -272,27 +277,62 @@ test("Tasks & Submissions: deterministic ID, reward integrity, query alignment, 
   );
 });
 
-test("Daily Ad Claims & App Settings: atomic instant auto-credit, duplicate slot block, tamper block, and daily limit enforcement", async () => {
+test("Unity Ads Claims & App Settings: Unity validation, Test Mode zero-reward block, Production auto-credit, duplicate & daily limit enforcement", async () => {
   const admin = adminDb();
   const alice = userDb(ALICE_UID);
   const ts = pastDate(5000);
 
   await assertSucceeds(alice.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
-  const settings = validAppSettings(ts);
+  const testModeSettings = validAppSettings(ts, { unityTestMode: true });
+  const prodSettings = validAppSettings(ts, { unityTestMode: false });
 
-  await assertFails(alice.collection("app_settings").doc("global").set(settings));
+  await assertFails(alice.collection("app_settings").doc("global").set(prodSettings));
   await assertFails(
-    admin.collection("app_settings").doc("global").set({ ...settings, admobAppId: "invalid-app-id" })
+    admin.collection("app_settings").doc("global").set({ ...prodSettings, unityGameId: "invalid_game_id" })
   );
   await assertFails(
-    admin.collection("app_settings").doc("global").set({ ...settings, rewardedAdUnitId: "ca-app-pub-2737340319782301~5895687759" })
+    admin.collection("app_settings").doc("global").set({ ...prodSettings, unityRewardedPlacementId: "bad placement!" })
   );
   await assertFails(
-    admin.collection("app_settings").doc("global").set({ ...settings, minWithdrawalCoins: 500, maxWithdrawalCoins: 100 })
+    admin.collection("app_settings").doc("global").set({ ...prodSettings, minWithdrawalCoins: 500, maxWithdrawalCoins: 100 })
   );
-  await assertSucceeds(admin.collection("app_settings").doc("global").set(settings));
+
+  // Save Test Mode settings first — real wallet reward claims MUST fail in Test Mode
+  await assertSucceeds(admin.collection("app_settings").doc("global").set(testModeSettings));
 
   const claimId1 = `${ALICE_UID}_2026-12-09_1`;
+  const testModeClaimBatch = alice.batch();
+  testModeClaimBatch.set(alice.collection("ad_claims").doc(claimId1), {
+    userId: ALICE_UID,
+    dateKey: "2026-12-09",
+    adIndex: 1,
+    rewardCoins: 25,
+    adUnitId: "BP_Rewarded_Android",
+    verificationSource: "UNITY_ADS_REWARDED_SDK",
+    status: "VERIFIED",
+    createdAt: pastDate(1100),
+    updatedAt: pastDate(1100),
+  });
+  testModeClaimBatch.update(alice.collection("users").doc(ALICE_UID), {
+    availableBalance: 25,
+    totalEarned: 25,
+    adsCompletedTotal: 1,
+    lastAdClaimId: claimId1,
+    updatedAt: pastDate(1100),
+  });
+  testModeClaimBatch.set(alice.collection("transactions").doc(`ad_${claimId1}`), {
+    userId: ALICE_UID,
+    type: "AD_REWARD",
+    direction: "CREDIT",
+    amountCoins: 25,
+    title: "Daily Rewarded Ad #1",
+    referenceId: claimId1,
+    createdAt: pastDate(1100),
+  });
+  await assertFails(testModeClaimBatch.commit());
+
+  // Switch to Production Mode (unityTestMode: false)
+  await assertSucceeds(admin.collection("app_settings").doc("global").set(prodSettings));
 
   // Tampered reward amount (999 instead of configured 25) fails
   const tamperAdBatch = alice.batch();
@@ -301,8 +341,8 @@ test("Daily Ad Claims & App Settings: atomic instant auto-credit, duplicate slot
     dateKey: "2026-12-09",
     adIndex: 1,
     rewardCoins: 999,
-    adUnitId: "ca-app-pub-3940256099942544/5224354917",
-    verificationSource: "ADMOB_REWARDED_SDK",
+    adUnitId: "BP_Rewarded_Android",
+    verificationSource: "UNITY_ADS_REWARDED_SDK",
     status: "VERIFIED",
     createdAt: pastDate(1000),
     updatedAt: pastDate(1000),
@@ -325,15 +365,15 @@ test("Daily Ad Claims & App Settings: atomic instant auto-credit, duplicate slot
   });
   await assertFails(tamperAdBatch.commit());
 
-  // Valid atomic instant auto-credit succeeds
+  // Valid Production Mode atomic Unity Rewarded auto-credit succeeds
   const validAdBatch = alice.batch();
   validAdBatch.set(alice.collection("ad_claims").doc(claimId1), {
     userId: ALICE_UID,
     dateKey: "2026-12-09",
     adIndex: 1,
     rewardCoins: 25,
-    adUnitId: "ca-app-pub-3940256099942544/5224354917",
-    verificationSource: "ADMOB_REWARDED_SDK",
+    adUnitId: "BP_Rewarded_Android",
+    verificationSource: "UNITY_ADS_REWARDED_SDK",
     status: "VERIFIED",
     createdAt: pastDate(900),
     updatedAt: pastDate(900),
@@ -363,8 +403,8 @@ test("Daily Ad Claims & App Settings: atomic instant auto-credit, duplicate slot
     dateKey: "2026-12-09",
     adIndex: 1,
     rewardCoins: 25,
-    adUnitId: "ca-app-pub-3940256099942544/5224354917",
-    verificationSource: "ADMOB_REWARDED_SDK",
+    adUnitId: "BP_Rewarded_Android",
+    verificationSource: "UNITY_ADS_REWARDED_SDK",
     status: "VERIFIED",
     createdAt: pastDate(800),
     updatedAt: pastDate(800),
@@ -395,8 +435,8 @@ test("Daily Ad Claims & App Settings: atomic instant auto-credit, duplicate slot
     dateKey: "2026-12-09",
     adIndex: 3,
     rewardCoins: 25,
-    adUnitId: "ca-app-pub-3940256099942544/5224354917",
-    verificationSource: "ADMOB_REWARDED_SDK",
+    adUnitId: "BP_Rewarded_Android",
+    verificationSource: "UNITY_ADS_REWARDED_SDK",
     status: "VERIFIED",
     createdAt: pastDate(700),
     updatedAt: pastDate(700),
@@ -775,5 +815,75 @@ test("Transactions, Banners, Announcements & User Notifications isolation", asyn
   await assertFails(bob.collection("users").doc(ALICE_UID).collection("notifications").get());
   await assertSucceeds(
     alice.collection("users").doc(ALICE_UID).collection("notifications").doc("n1").update({ read: true })
+  );
+});
+
+test("Tiered Payout Requests: Google Play Redeem Code atomic reserve & admin fulfillment", async () => {
+  const admin = adminDb();
+  const alice = userDb(ALICE_UID);
+  const ts = pastDate(5000);
+
+  await assertSucceeds(alice.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+  await assertSucceeds(admin.collection("app_settings").doc("global").set(validAppSettings(ts)));
+  await assertSucceeds(
+    admin.collection("users").doc(ALICE_UID).update({
+      availableBalance: 2000,
+      totalEarned: 2000,
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Valid ₹10 Play Redeem Code request (1,250 coins) succeeds atomically
+  const payoutBatch = alice.batch();
+  payoutBatch.set(alice.collection("payout_requests").doc("pr_1"), {
+    userId: ALICE_UID,
+    userEmail: `${ALICE_UID}@example.com`,
+    userName: "Alice",
+    type: "REDEEM_CODE",
+    tierLabel: "₹10",
+    amountInr: 10,
+    coins: 1250,
+    amountCoins: 1250,
+    deliveryContact: "alice@example.com",
+    status: "PENDING",
+    amountReserved: true,
+    reservedRefunded: false,
+    createdAt: pastDate(900),
+    updatedAt: pastDate(900),
+  });
+  payoutBatch.update(alice.collection("users").doc(ALICE_UID), {
+    availableBalance: 750,
+    reservedBalance: 1250,
+    activeWithdrawalId: "pr_1",
+    updatedAt: pastDate(900),
+  });
+  payoutBatch.set(alice.collection("transactions").doc("payout_req_pr_1"), {
+    userId: ALICE_UID,
+    type: "WITHDRAWAL",
+    direction: "DEBIT",
+    amountCoins: 1250,
+    title: "₹10 Play Redeem Code Reserved",
+    referenceId: "pr_1",
+    createdAt: pastDate(900),
+  });
+  await assertSucceeds(payoutBatch.commit());
+
+  // Admin delivers 16-digit Play Redeem Code
+  await assertSucceeds(
+    admin.collection("payout_requests").doc("pr_1").update({
+      status: "COMPLETED",
+      redeemCode: "ABCD-EFGH-1234-5678",
+      adminNote: "Google Play Redeem Code delivered",
+      paidAt: pastDate(300),
+      updatedAt: pastDate(300),
+    })
+  );
+
+  // Already COMPLETED payout cannot be modified again
+  await assertFails(
+    admin.collection("payout_requests").doc("pr_1").update({
+      status: "REJECTED",
+      updatedAt: pastDate(100),
+    })
   );
 });

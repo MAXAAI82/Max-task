@@ -51,7 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.ads.AdConfigTestState
+import com.example.data.ads.UnityConfigTestState
+import com.example.data.ads.UnitySdkInitState
 import com.example.data.model.AdClaim
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
@@ -98,7 +99,9 @@ fun AdminDashboardScreen(
     announcements: List<Announcement>,
     settings: AppSettings,
     todayDateKey: String,
-    adConfigTestState: AdConfigTestState,
+    unityInitState: UnitySdkInitState,
+    needsRestartForUnityConfig: Boolean,
+    unityConfigTestState: UnityConfigTestState,
     feedback: String?,
     busy: Boolean,
     onClearFeedback: () -> Unit,
@@ -115,13 +118,14 @@ fun AdminDashboardScreen(
     onToggleRedeemCodeActive: (RedeemCode) -> Unit,
     onDeleteRedeemCode: (String) -> Unit,
     onUpdateWithdrawalStatus: (WithdrawalRequest, String, String, String?) -> Unit,
+    onFulfillPayoutRequest: (WithdrawalRequest, String, String?, String?, String) -> Unit,
     onSaveBanner: (String?, String, String, String, String, String?, String, String, Boolean, Long) -> Unit,
     onDeleteBanner: (String) -> Unit,
     onPublishAnnouncement: (String, String, String) -> Unit,
     onDeleteAnnouncement: (String) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
-    onTestAdConfig: (adUnitId: String, isTestMode: Boolean) -> Unit,
-    onResetAdConfigTest: () -> Unit,
+    onTestUnityConfig: (gameId: String, placementId: String, testMode: Boolean) -> Unit,
+    onResetUnityConfigTest: () -> Unit,
     onExit: () -> Unit
 ) {
     BackHandler { onExit() }
@@ -130,8 +134,8 @@ fun AdminDashboardScreen(
         listOf(
             "OVERVIEW" to "Overview",
             "REDEEM" to "Redeem Codes",
-            "WITHDRAWALS" to "UPI Payouts",
-            "ADMOB" to "AdMob Settings",
+            "WITHDRAWALS" to "Payouts",
+            "UNITY_ADS" to "Unity Ads",
             "USERS" to "Users",
             "TASKS" to "Tasks",
             "SUBMISSIONS" to "Proofs",
@@ -332,10 +336,10 @@ fun AdminDashboardScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         GlassSecondaryButton(
-                                            text = "AdMob Settings",
+                                            text = "Unity Ads",
                                             accentColor = ElectricBlue,
-                                            testTagName = "admin_quick_admob",
-                                            onClick = { selectedSection = "ADMOB" },
+                                            testTagName = "admin_quick_unity_ads",
+                                            onClick = { selectedSection = "UNITY_ADS" },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -375,17 +379,19 @@ fun AdminDashboardScreen(
                         }
                     }
 
-                    "ADMOB" -> {
-                        item(key = "admob_settings_panel") {
-                            AdminAdMobSettingsSection(
+                    "UNITY_ADS" -> {
+                        item(key = "unity_ads_settings_panel") {
+                            AdminUnityAdsSettingsSection(
                                 settings = settings,
                                 adClaims = adClaims,
                                 todayDateKey = todayDateKey,
                                 busy = busy,
-                                configTestState = adConfigTestState,
+                                unityInitState = unityInitState,
+                                needsRestartForConfig = needsRestartForUnityConfig,
+                                configTestState = unityConfigTestState,
                                 onSaveSettings = onSaveSettings,
-                                onTestAdConfig = onTestAdConfig,
-                                onResetTestState = onResetAdConfigTest,
+                                onTestUnityConfig = onTestUnityConfig,
+                                onResetTestState = onResetUnityConfigTest,
                                 onNotify = onShowMessage
                             )
                         }
@@ -681,6 +687,7 @@ fun AdminDashboardScreen(
                                 withdrawals = withdrawals,
                                 busy = busy,
                                 onUpdateWithdrawalStatus = onUpdateWithdrawalStatus,
+                                onFulfillPayoutRequest = onFulfillPayoutRequest,
                                 onNotify = onShowMessage
                             )
                         }

@@ -668,8 +668,8 @@ fun AuthScreen(
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.PlayCircle,
-                            title = "Instant AdMob Rewarded Ads",
-                            desc = "Watch verified rewarded ads with instant wallet credit & daily limits."
+                            title = "Unity Rewarded Ads",
+                            desc = "Watch verified Unity rewarded ads with instant wallet credit & daily limits."
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.AccountBalanceWallet,

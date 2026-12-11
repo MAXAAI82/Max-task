@@ -20,14 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ConfirmationNumber
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.CurrencyRupee
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Redeem
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,26 +39,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AdClaim
 import com.example.data.model.AppSettings
+import com.example.data.model.PayoutTier
+import com.example.data.model.REDEEM_CODE_TIERS
 import com.example.data.model.RedeemRedemption
 import com.example.data.model.TaskSubmission
+import com.example.data.model.UPI_CASH_TIERS
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
 import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.CoinValueText
-import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassEmptyState
-import com.example.ui.components.GlassPrimaryButton
-import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
-import com.example.ui.components.GlassTextField
 import com.example.ui.components.TelegramSearchBar
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
@@ -86,19 +80,15 @@ fun WalletScreen(
     transactions: List<WalletTransaction>,
     successEvent: WalletSuccessEvent?,
     actionBusy: Boolean,
-    onRedeemCode: (code: String) -> Unit,
-    onRequestWithdrawal: (upiId: String, amountText: String) -> Unit,
+    onRequestPayoutTier: (tier: PayoutTier, upiId: String?, deliveryContact: String?) -> Unit,
+    onShowMessage: (String) -> Unit,
     onDismissSuccessEvent: () -> Unit
 ) {
     val colors = MaxTaskTheme.colors
-    val clipboard = LocalClipboardManager.current
-    var activeTab by remember { mutableStateOf("UPI") } // UPI, REDEEM, LEDGER
+    var activeTab by remember { mutableStateOf("WITHDRAW") } // WITHDRAW, HISTORY, LEDGER
     var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, CREDIT, DEBIT
     var searchQuery by remember { mutableStateOf("") }
-
-    var redeemCodeInput by remember { mutableStateOf("") }
-    var upiId by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
+    var selectedTierForDialog by remember { mutableStateOf<PayoutTier?>(null) }
 
     val available = profile?.availableBalance ?: 0L
     val reserved = profile?.reservedBalance ?: 0L
@@ -108,42 +98,16 @@ fun WalletScreen(
             adClaims.filter { it.status == "PENDING_VERIFICATION" }.sumOf { it.rewardCoins }
     }
     val hasActiveWithdrawal = !profile?.activeWithdrawalId.isNullOrBlank()
-    val maxAllowedBySettings = settings.maxWithdrawalCoins.coerceAtLeast(settings.minWithdrawalCoins)
-    val maxWithdrawableNow = minOf(available, maxAllowedBySettings)
-
-    val upiValid = remember(upiId) {
-        upiId.trim().matches(Regex("^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$"))
-    }
-    val parsedAmount = amountText.trim().toLongOrNull() ?: 0L
-    val canSubmitWithdrawal = settings.withdrawalsEnabled &&
-        profile?.accountBlocked != true &&
-        !hasActiveWithdrawal &&
-        upiValid &&
-        parsedAmount >= settings.minWithdrawalCoins &&
-        parsedAmount <= maxAllowedBySettings &&
-        parsedAmount <= available &&
-        !actionBusy
-
-    val cleanedCode = redeemCodeInput.trim().uppercase()
-    val codeFormatValid = remember(cleanedCode) {
-        cleanedCode.matches(Regex("^[A-Z0-9_-]{3,24}$"))
-    }
-    val canRedeem = settings.redeemEnabled &&
-        profile?.accountBlocked != true &&
-        codeFormatValid &&
-        !actionBusy
 
     val q = searchQuery.trim().lowercase()
     val filteredWithdrawals = remember(withdrawals, q) {
         if (q.isEmpty()) withdrawals else withdrawals.filter {
-            it.upiId.lowercase().contains(q) ||
+            it.displayTitle.lowercase().contains(q) ||
+                it.upiId.lowercase().contains(q) ||
                 it.status.lowercase().contains(q) ||
+                (it.redeemCode?.lowercase()?.contains(q) == true) ||
+                (it.deliveryContact?.lowercase()?.contains(q) == true) ||
                 (it.paymentReference?.lowercase()?.contains(q) == true)
-        }
-    }
-    val filteredRedemptions = remember(redemptions, q) {
-        if (q.isEmpty()) redemptions else redemptions.filter {
-            it.code.lowercase().contains(q)
         }
     }
     val filteredTransactions = remember(transactions, ledgerFilter, q) {
@@ -160,6 +124,36 @@ fun WalletScreen(
         }
     }
 
+    val handleWithdrawTierTap: (PayoutTier) -> Unit = { tier ->
+        when {
+            profile?.accountBlocked == true -> {
+                onShowMessage("Your account is restricted from withdrawals.")
+            }
+            !settings.withdrawalsEnabled -> {
+                onShowMessage("Withdrawals are temporarily paused by admin.")
+            }
+            hasActiveWithdrawal -> {
+                onShowMessage("You already have a pending payout request. Wait until it is completed or rejected.")
+            }
+            available < tier.coins -> {
+                val shortfall = tier.coins - available
+                val kind = if (tier.type == "REDEEM_CODE") "Redeem Code" else "UPI Cash"
+                onShowMessage(
+                    "Need %,d more coins for %s %s! (You have %,d / %,d coins)".format(
+                        shortfall,
+                        tier.tierLabel,
+                        kind,
+                        available,
+                        tier.coins
+                    )
+                )
+            }
+            else -> {
+                selectedTierForDialog = tier
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -168,31 +162,31 @@ fun WalletScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "header", contentType = "header") {
-            Column {
-                Text(
-                    text = "Max Task Wallet",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = "Server-verified balances, redeem codes & UPI payouts",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Max Task Wallet",
+                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Withdraw coins to Google Play Redeem Codes & UPI Cash",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+                GlassStatusPill(
+                    label = if (settings.withdrawalsEnabled) "OPEN" else "PAUSED",
+                    statusType = if (settings.withdrawalsEnabled) "ACTIVE" else "DISABLED"
                 )
             }
         }
 
-        // Telegram-Style Pill Search Bar
-        item(key = "wallet_search_bar", contentType = "search") {
-            TelegramSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = "Search history, UPI handles, or promo codes...",
-                testTagName = "wallet_search_bar"
-            )
-        }
-
-        // High-Contrast Modern Vault Summary Card
+        // High-Contrast Telegram-Style Vault Balance Card
         item(key = "wallet_summary", contentType = "vault_summary") {
             val heroShape = RoundedCornerShape(24.dp)
             Surface(
@@ -241,7 +235,7 @@ fun WalletScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "$reserved RESERVED",
+                                    text = "%,d RESERVED".format(reserved),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
@@ -259,7 +253,7 @@ fun WalletScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         WalletHeroTile(
-                            label = "Total Earned",
+                            label = "Total",
                             value = "%,d".format(totalEarned),
                             modifier = Modifier.weight(1f)
                         )
@@ -278,7 +272,39 @@ fun WalletScreen(
             }
         }
 
-        // Mode Switcher Pills: UPI Withdrawal | Redeem Code | Ledger
+        // Next Reward Progress Card (toward nearest ₹10 Redeem Code — 1,250 Coins)
+        item(key = "next_reward_progress", contentType = "progress") {
+            NextRewardProgressCard(currentCoins = available)
+        }
+
+        if (hasActiveWithdrawal) {
+            item(key = "active_withdrawal_banner", contentType = "notice") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.statusWarningBg)
+                        .border(1.dp, colors.statusWarningFg.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Pending payout request",
+                        tint = colors.statusWarningFg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "You have an active payout request awaiting fulfillment. Once completed or rejected, you can withdraw again.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary
+                    )
+                }
+            }
+        }
+
+        // Mode Switcher Pills: Withdraw | Payout History | Ledger
         item(key = "wallet_mode_tabs", contentType = "mode_tabs") {
             Row(
                 modifier = Modifier
@@ -290,8 +316,8 @@ fun WalletScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(
-                    Triple("UPI", "UPI Cash", "wallet_tab_upi"),
-                    Triple("REDEEM", "Redeem", "wallet_tab_redeem"),
+                    Triple("WITHDRAW", "Withdraw", "wallet_tab_withdraw"),
+                    Triple("HISTORY", "Payout History (${withdrawals.size})", "wallet_tab_history"),
                     Triple("LEDGER", "Ledger", "wallet_tab_ledger")
                 ).forEach { (id, label, tag) ->
                     val selected = activeTab == id
@@ -307,7 +333,7 @@ fun WalletScreen(
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
+                            style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                             ),
                             color = if (selected) PureWhite else colors.textSecondary,
@@ -319,340 +345,183 @@ fun WalletScreen(
         }
 
         when (activeTab) {
-            "UPI" -> {
-                item(key = "upi_withdrawal_form", contentType = "upi_form") {
-                    GlassCard(
+            "WITHDRAW" -> {
+                // Section 1: 2x2 Grid for Google Play Redeem Codes
+                item(key = "redeem_codes_header", contentType = "section_header") {
+                    GlassSectionHeader(
+                        title = "Redeem Codes",
+                        subtitle = "Google Play gift codes • Delivered directly in History"
+                    )
+                }
+
+                item(key = "redeem_codes_grid_row_1", contentType = "payout_grid_row") {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        accentGlow = TelegramBlue
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "UPI Cash Withdrawal",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.textPrimary
-                                )
-                                GlassStatusPill(
-                                    label = if (settings.withdrawalsEnabled) "OPEN" else "PAUSED",
-                                    statusType = if (settings.withdrawalsEnabled) "ACTIVE" else "DISABLED"
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.accentTint)
-                                    .border(1.dp, colors.accentBorder, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Min: ${settings.minWithdrawalCoins} coins",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.accent
-                                )
-                                Text(
-                                    text = "Max: $maxAllowedBySettings coins",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.textPrimary
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.subtleSurface)
-                                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = "Withdrawal Rules",
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = settings.withdrawalRulesText.ifBlank {
-                                        "Coins are reserved on submission. Payouts are verified and transferred manually via UPI by admin; rejected requests are refunded automatically."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary
-                                )
-                            }
-
-                            if (hasActiveWithdrawal) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.statusWarningBg)
-                                        .border(1.dp, colors.statusWarningFg.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = "Active request in progress",
-                                        tint = colors.statusWarningFg,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "You already have an active UPI withdrawal in progress. Wait until it is Paid or Rejected before submitting another.",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = colors.textPrimary
-                                    )
-                                }
-                            }
-
-                            GlassTextField(
-                                value = upiId,
-                                onValueChange = { upiId = it },
-                                label = "UPI ID",
-                                placeholder = "yourname@okaxis",
-                                testTagName = "withdrawal_upi_input"
-                            )
-
-                            GlassTextField(
-                                value = amountText,
-                                onValueChange = { input ->
-                                    if (input.all { it.isDigit() }) amountText = input
-                                },
-                                label = "Withdrawal Amount (Coins)",
-                                placeholder = "${settings.minWithdrawalCoins} – $maxAllowedBySettings coins",
-                                testTagName = "withdrawal_amount_input"
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val presets = listOf(
-                                    "Min" to settings.minWithdrawalCoins,
-                                    "50%" to (maxWithdrawableNow / 2L).coerceAtLeast(settings.minWithdrawalCoins),
-                                    "Max" to maxWithdrawableNow
-                                )
-                                presets.forEach { (label, value) ->
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(colors.accentTint)
-                                            .border(1.dp, colors.accentBorder, RoundedCornerShape(50))
-                                            .clickable {
-                                                if (value > 0L) amountText = value.toString()
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = colors.accent
-                                        )
-                                    }
-                                }
-                            }
-
-                            val validationError = when {
-                                upiId.isNotBlank() && !upiValid ->
-                                    "Enter a valid UPI handle (e.g. username@okicici or mobile@ybl)."
-                                parsedAmount > 0L && parsedAmount < settings.minWithdrawalCoins ->
-                                    "Minimum withdrawal is ${settings.minWithdrawalCoins} coins."
-                                parsedAmount > maxAllowedBySettings ->
-                                    "Maximum single withdrawal is $maxAllowedBySettings coins."
-                                parsedAmount > available ->
-                                    "Amount exceeds your available balance ($available coins)."
-                                else -> null
-                            }
-                            if (validationError != null) {
-                                Text(
-                                    text = validationError,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = colors.statusNegativeFg
-                                )
-                            }
-
-                            GlassPrimaryButton(
-                                text = when {
-                                    !settings.withdrawalsEnabled -> "Withdrawals Paused"
-                                    hasActiveWithdrawal -> "Active Request Pending"
-                                    else -> "Submit UPI Withdrawal"
-                                },
-                                icon = Icons.Rounded.Send,
-                                enabled = canSubmitWithdrawal,
-                                loading = actionBusy,
-                                pillShape = true,
-                                testTagName = "submit_withdrawal_button",
-                                onClick = {
-                                    onRequestWithdrawal(upiId.trim(), amountText.trim())
-                                    amountText = ""
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                        REDEEM_CODE_TIERS.take(2).forEach { tier ->
+                            PayoutTierCard(
+                                tier = tier,
+                                availableCoins = available,
+                                withdrawalsEnabled = settings.withdrawalsEnabled,
+                                hasActiveRequest = hasActiveWithdrawal,
+                                busy = actionBusy,
+                                onWithdrawClick = handleWithdrawTierTap,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
 
+                item(key = "redeem_codes_grid_row_2", contentType = "payout_grid_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        REDEEM_CODE_TIERS.drop(2).take(2).forEach { tier ->
+                            PayoutTierCard(
+                                tier = tier,
+                                availableCoins = available,
+                                withdrawalsEnabled = settings.withdrawalsEnabled,
+                                hasActiveRequest = hasActiveWithdrawal,
+                                busy = actionBusy,
+                                onWithdrawClick = handleWithdrawTierTap,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // Section 2: 2x2 Grid for UPI Cash
+                item(key = "upi_cash_header", contentType = "section_header") {
+                    GlassSectionHeader(
+                        title = "UPI Cash",
+                        subtitle = "Direct UPI bank transfer • Same coin tiers"
+                    )
+                }
+
+                item(key = "upi_cash_grid_row_1", contentType = "payout_grid_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        UPI_CASH_TIERS.take(2).forEach { tier ->
+                            PayoutTierCard(
+                                tier = tier,
+                                availableCoins = available,
+                                withdrawalsEnabled = settings.withdrawalsEnabled,
+                                hasActiveRequest = hasActiveWithdrawal,
+                                busy = actionBusy,
+                                onWithdrawClick = handleWithdrawTierTap,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                item(key = "upi_cash_grid_row_2", contentType = "payout_grid_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        UPI_CASH_TIERS.drop(2).take(2).forEach { tier ->
+                            PayoutTierCard(
+                                tier = tier,
+                                availableCoins = available,
+                                withdrawalsEnabled = settings.withdrawalsEnabled,
+                                hasActiveRequest = hasActiveWithdrawal,
+                                busy = actionBusy,
+                                onWithdrawClick = handleWithdrawTierTap,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // Latest Payouts preview right below grids so delivered Google Play codes are immediately visible
+                if (withdrawals.isNotEmpty()) {
+                    item(key = "recent_payouts_header", contentType = "section_header") {
+                        GlassSectionHeader(
+                            title = "Recent Payouts",
+                            subtitle = "Latest withdrawal requests & delivered codes",
+                            actionLabel = "View All",
+                            onActionClick = { activeTab = "HISTORY" }
+                        )
+                    }
+                    items(withdrawals.take(3), key = { "recent_${it.id}" }, contentType = { "withdrawal" }) { wd ->
+                        WithdrawalHistoryCard(
+                            wd = wd,
+                            onCopyCode = { code ->
+                                onShowMessage("Copied Google Play Redeem Code: $code")
+                            }
+                        )
+                    }
+                }
+            }
+
+            "HISTORY" -> {
+                item(key = "history_search_bar", contentType = "search") {
+                    TelegramSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Search Redeem Codes, UPI IDs, or status...",
+                        testTagName = "wallet_search_bar"
+                    )
+                }
+
                 item(key = "withdrawal_history_header", contentType = "section_header") {
                     GlassSectionHeader(
-                        title = "UPI Withdrawal History",
-                        subtitle = "${filteredWithdrawals.size} payout requests"
+                        title = "Payout History",
+                        subtitle = "${filteredWithdrawals.size} withdrawal requests"
                     )
                 }
 
                 if (filteredWithdrawals.isEmpty()) {
                     item(key = "withdrawal_history_empty", contentType = "empty") {
                         GlassEmptyState(
-                            icon = Icons.Rounded.CurrencyRupee,
-                            title = if (q.isNotEmpty()) "No Matching Withdrawals" else "No Withdrawal Requests Yet",
-                            message = if (q.isNotEmpty()) "Try a different search term." else "Once your available balance reaches ${settings.minWithdrawalCoins} coins, submit a UPI request above."
+                            icon = Icons.Rounded.Redeem,
+                            title = if (q.isNotEmpty()) "No Matching Payouts" else "No Payouts Yet",
+                            message = if (q.isNotEmpty()) {
+                                "Try clearing your search query."
+                            } else {
+                                "Earn 1,250 coins to withdraw your first ₹10 Google Play Redeem Code or UPI Cash payout."
+                            }
                         )
                     }
                 } else {
                     items(filteredWithdrawals, key = { it.id }, contentType = { "withdrawal" }) { wd ->
-                        WithdrawalHistoryCard(wd)
-                    }
-                }
-            }
-
-            "REDEEM" -> {
-                item(key = "redeem_code_card", contentType = "redeem_form") {
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        elevated = true,
-                        accentGlow = TelegramBlue
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Redeem,
-                                        contentDescription = "Redeem Code",
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "Redeem Promo Code",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.textPrimary
-                                    )
-                                }
-                                GlassStatusPill(
-                                    label = if (settings.redeemEnabled) "ACTIVE" else "PAUSED",
-                                    statusType = if (settings.redeemEnabled) "ACTIVE" else "DISABLED"
-                                )
+                        WithdrawalHistoryCard(
+                            wd = wd,
+                            onCopyCode = { code ->
+                                onShowMessage("Copied Google Play Redeem Code: $code")
                             }
-
-                            Text(
-                                text = "Enter an official MAX TASK redeem code to verify and credit coins straight to your wallet.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-
-                            GlassTextField(
-                                value = redeemCodeInput,
-                                onValueChange = { raw ->
-                                    val filtered = raw.uppercase().filter {
-                                        it.isLetterOrDigit() || it == '_' || it == '-'
-                                    }.take(24)
-                                    redeemCodeInput = filtered
-                                },
-                                label = "Redeem Code",
-                                placeholder = "Enter code (e.g. MAX100)",
-                                testTagName = "redeem_code_input"
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GlassSecondaryButton(
-                                    text = "Paste",
-                                    icon = Icons.Rounded.ContentPaste,
-                                    accentColor = colors.textPrimary,
-                                    enabled = !actionBusy,
-                                    testTagName = "redeem_paste_button",
-                                    onClick = {
-                                        val pasted = clipboard.getText()?.text.orEmpty()
-                                            .trim()
-                                            .uppercase()
-                                            .filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-                                            .take(24)
-                                        if (pasted.isNotBlank()) redeemCodeInput = pasted
-                                    },
-                                    modifier = Modifier.weight(0.38f)
-                                )
-                                GlassPrimaryButton(
-                                    text = if (settings.redeemEnabled) "Redeem Now" else "Paused",
-                                    icon = Icons.Rounded.ConfirmationNumber,
-                                    enabled = canRedeem,
-                                    loading = actionBusy,
-                                    pillShape = true,
-                                    testTagName = "redeem_code_submit_button",
-                                    onClick = {
-                                        onRedeemCode(cleanedCode)
-                                        redeemCodeInput = ""
-                                    },
-                                    modifier = Modifier.weight(0.62f)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.subtleSurface)
-                                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                                    .padding(10.dp)
-                            ) {
-                                Text(
-                                    text = "Server-side verification enforced • Limit 1 redemption per account per code • Expired or depleted codes are automatically rejected.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textMuted
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "redeem_history_header", contentType = "section_header") {
-                    GlassSectionHeader(
-                        title = "Redeem History",
-                        subtitle = "${filteredRedemptions.size} codes claimed"
-                    )
-                }
-
-                if (filteredRedemptions.isEmpty()) {
-                    item(key = "redeem_history_empty", contentType = "empty") {
-                        GlassEmptyState(
-                            icon = Icons.Rounded.ConfirmationNumber,
-                            title = if (q.isNotEmpty()) "No Matching Codes" else "No Codes Redeemed Yet",
-                            message = if (q.isNotEmpty()) "Try clearing your search query." else "Valid promo codes you claim will appear here with instant coin credit records."
                         )
                     }
-                } else {
-                    items(filteredRedemptions, key = { it.id }, contentType = { "redemption" }) { item ->
+                }
+
+                if (redemptions.isNotEmpty()) {
+                    item(key = "promo_redemptions_header", contentType = "section_header") {
+                        GlassSectionHeader(
+                            title = "Bonus Codes Claimed",
+                            subtitle = "${redemptions.size} past promo codes"
+                        )
+                    }
+                    items(redemptions, key = { "promo_${it.id}" }, contentType = { "redemption" }) { item ->
                         RedeemHistoryCard(item)
                     }
                 }
             }
 
             "LEDGER" -> {
+                item(key = "ledger_search_bar", contentType = "search") {
+                    TelegramSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Search transactions...",
+                        testTagName = "wallet_ledger_search_bar"
+                    )
+                }
+
                 item(key = "tx_history_header", contentType = "ledger_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GlassSectionHeader(
@@ -693,7 +562,11 @@ fun WalletScreen(
                         GlassEmptyState(
                             icon = Icons.Rounded.ReceiptLong,
                             title = if (q.isNotEmpty()) "No Matching Transactions" else "Ledger Empty",
-                            message = if (q.isNotEmpty()) "Try searching for another keyword." else "Redeemed codes, approved tasks, verified ad rewards, referral bonuses, and UPI withdrawals appear here."
+                            message = if (q.isNotEmpty()) {
+                                "Try searching for another keyword."
+                            } else {
+                                "Rewarded ads, approved tasks, referral bonuses, and payout withdrawals appear here."
+                            }
                         )
                     }
                 } else {
@@ -703,6 +576,19 @@ fun WalletScreen(
                 }
             }
         }
+    }
+
+    selectedTierForDialog?.let { tier ->
+        PayoutConfirmDialog(
+            tier = tier,
+            defaultEmail = profile?.email.orEmpty(),
+            busy = actionBusy,
+            onDismiss = { selectedTierForDialog = null },
+            onConfirm = { upiId, deliveryContact ->
+                onRequestPayoutTier(tier, upiId, deliveryContact)
+                selectedTierForDialog = null
+            }
+        )
     }
 
     if (successEvent != null) {

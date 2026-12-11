@@ -5,7 +5,8 @@ import com.example.R
 import com.example.data.model.AdClaim
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
-import com.example.data.model.DEFAULT_TEST_REWARDED_AD_UNIT_ID
+import com.example.data.model.DEFAULT_UNITY_REWARDED_PLACEMENT_ID
+import com.example.data.model.PayoutTier
 import com.example.data.model.PromoBanner
 import com.example.data.model.RedeemRedemption
 import com.example.data.model.ReferralRecord
@@ -28,6 +29,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -305,21 +307,38 @@ class MaxTaskRepository(
     }
 
     fun observeUserWithdrawals(userId: String): Flow<List<WithdrawalRequest>> = flow {
-        val path = "withdrawals"
+        val payoutFlow = db.collection("payout_requests")
+            .whereEqualTo("userId", userId)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(
+                    WithdrawalRequest::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).map { it.copy(sourceCollection = "payout_requests") }
+            }
+            .catch { error ->
+                logStreamErrorIfAuthenticated(error, OperationType.LIST, "payout_requests", userId)
+                throw error
+            }
+
+        val legacyFlow = db.collection("withdrawals")
+            .whereEqualTo("userId", userId)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(
+                    WithdrawalRequest::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).map { it.copy(sourceCollection = "withdrawals") }
+            }
+            .catch { error ->
+                logStreamErrorIfAuthenticated(error, OperationType.LIST, "withdrawals", userId)
+                throw error
+            }
+
         emitAll(
-            db.collection("withdrawals")
-                .whereEqualTo("userId", userId)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        WithdrawalRequest::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                }
-                .catch { error ->
-                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path, userId)
-                    throw error
-                }
+            combine(payoutFlow, legacyFlow) { payouts, legacy ->
+                (payouts + legacy).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            }
         )
     }
 
@@ -496,13 +515,14 @@ class MaxTaskRepository(
     }
 
     /**
-     * Atomically records a completed Google AdMob Rewarded Ad (OnUserEarnedReward) with a
-     * deterministic daily slot ID ({uid}_{YYYY-MM-DD}_{adIndex}), marks it VERIFIED, immediately
+     * Atomically records a completed Unity Rewarded Ad (UnityAdsShowCompletionState.COMPLETED)
+     * in Production Mode ONLY (blocks real wallet credits when unityTestMode is true).
+     * Uses deterministic slot ID ({uid}_{YYYY-MM-DD}_{adIndex}), marks it VERIFIED, immediately
      * credits availableBalance & totalEarned, increments adsCompletedTotal, and inserts a
      * verified AD_REWARD transaction ledger entry.
      */
     suspend fun recordVerifiedAdCompletion(
-        adUnitId: String,
+        placementId: String,
         settings: AppSettings,
         completedTodayCount: Int
     ): Result<AdClaim> {
@@ -510,6 +530,9 @@ class MaxTaskRepository(
         return try {
             val uid = requireUserId()
             require(settings.adsEnabled) { "Daily rewarded ads are currently paused by admin." }
+            require(!settings.unityTestMode) {
+                "Unity Test Mode is enabled — test ads do not credit real wallet coins."
+            }
             val nextIndex = completedTodayCount + 1
             require(nextIndex <= settings.dailyAdLimit) { "Daily ad limit reached. Resets at midnight UTC." }
             require(settings.rewardPerAd >= 1) { "Ad reward amount is not configured." }
@@ -522,7 +545,7 @@ class MaxTaskRepository(
             val claimRef = db.collection("ad_claims").document(claimId)
             val txRef = db.collection("transactions").document("ad_$claimId")
             val settingsRef = db.collection("app_settings").document("global")
-            val resolvedUnit = adUnitId.ifBlank { DEFAULT_TEST_REWARDED_AD_UNIT_ID }.take(120)
+            val resolvedPlacement = placementId.trim().ifBlank { DEFAULT_UNITY_REWARDED_PLACEMENT_ID }.take(80)
 
             val creditedClaim = db.runTransaction { tx ->
                 val userSnap = tx.get(userRef)
@@ -537,23 +560,18 @@ class MaxTaskRepository(
                 }
 
                 val settingsSnap = tx.get(settingsRef)
-                val liveAdsEnabled = if (settingsSnap.exists()) {
-                    settingsSnap.getBoolean("adsEnabled") != false
-                } else {
-                    true
+                check(settingsSnap.exists()) {
+                    "Unity Ads production settings have not been saved by Admin yet."
                 }
-                val liveDailyLimit = if (settingsSnap.exists()) {
-                    settingsSnap.getLong("dailyAdLimit") ?: 10L
-                } else {
-                    10L
-                }
-                val liveRewardCoins = if (settingsSnap.exists()) {
-                    settingsSnap.getLong("rewardPerAd") ?: 20L
-                } else {
-                    20L
-                }
+                val liveAdsEnabled = settingsSnap.getBoolean("adsEnabled") == true
+                val liveTestMode = settingsSnap.getBoolean("unityTestMode") != false
+                val liveDailyLimit = settingsSnap.getLong("dailyAdLimit") ?: 10L
+                val liveRewardCoins = settingsSnap.getLong("rewardPerAd") ?: 20L
 
                 check(liveAdsEnabled) { "Daily rewarded ads are currently paused by admin." }
+                check(!liveTestMode) {
+                    "Unity Test Mode is active on the server — real coin rewards are disabled for test ads."
+                }
                 check(nextIndex.toLong() <= liveDailyLimit) {
                     "Daily ad limit reached ($liveDailyLimit/$liveDailyLimit). Resets at midnight UTC."
                 }
@@ -568,8 +586,8 @@ class MaxTaskRepository(
                     "dateKey" to dateKey,
                     "adIndex" to nextIndex.toLong(),
                     "rewardCoins" to liveRewardCoins,
-                    "adUnitId" to resolvedUnit,
-                    "verificationSource" to "ADMOB_REWARDED_SDK",
+                    "adUnitId" to resolvedPlacement,
+                    "verificationSource" to "UNITY_ADS_REWARDED_SDK",
                     "status" to "VERIFIED",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -604,8 +622,8 @@ class MaxTaskRepository(
                     dateKey = dateKey,
                     adIndex = nextIndex.toLong(),
                     rewardCoins = liveRewardCoins,
-                    adUnitId = resolvedUnit,
-                    verificationSource = "ADMOB_REWARDED_SDK",
+                    adUnitId = resolvedPlacement,
+                    verificationSource = "UNITY_ADS_REWARDED_SDK",
                     status = "VERIFIED"
                 )
             }.await()
@@ -922,6 +940,152 @@ class MaxTaskRepository(
             }.await()
 
             Result.success(createdRequest)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically creates a tiered Google Play Redeem Code or UPI Cash request in /payout_requests,
+     * reserves the tier's coin cost from availableBalance -> reservedBalance, locks activeWithdrawalId,
+     * and appends an immutable debit ledger entry.
+     */
+    suspend fun requestPayoutTier(
+        tier: PayoutTier,
+        upiIdInput: String?,
+        deliveryContactInput: String?,
+        profile: UserProfile,
+        settings: AppSettings
+    ): Result<WithdrawalRequest> {
+        var path = "payout_requests"
+        return try {
+            val uid = requireUserId()
+            require(!profile.accountBlocked) { "Your account is restricted from withdrawals." }
+            require(settings.withdrawalsEnabled) { "Withdrawals are temporarily paused by admin." }
+
+            val isRedeem = tier.type.equals("REDEEM_CODE", ignoreCase = true)
+            val cleanUpi = upiIdInput?.trim().orEmpty()
+            val cleanContact = deliveryContactInput?.trim().orEmpty()
+            if (isRedeem) {
+                require(cleanContact.length in 3..120) {
+                    "Enter a valid Email or WhatsApp contact for delivery."
+                }
+            } else {
+                require(cleanUpi.length in 5..100 && cleanUpi.matches(Regex("^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$"))) {
+                    "Enter a valid UPI ID (e.g. name@okaxis)."
+                }
+            }
+
+            val userRef = db.collection("users").document(uid)
+            val payoutRef = db.collection("payout_requests").document()
+            val pid = payoutRef.id
+            path = payoutRef.path
+            val txRef = db.collection("transactions").document("payout_req_$pid")
+
+            val created = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                check(userSnap.exists()) { "User profile not found." }
+                check(userSnap.getBoolean("accountBlocked") != true) {
+                    "Your account is restricted from withdrawals."
+                }
+                val activeWd = userSnap.getString("activeWithdrawalId")
+                if (!activeWd.isNullOrBlank()) {
+                    throw IllegalStateException(
+                        "You already have a pending payout request. Wait until it is completed or rejected."
+                    )
+                }
+
+                val currentBalance = userSnap.getLong("availableBalance") ?: 0L
+                val currentReserved = userSnap.getLong("reservedBalance") ?: 0L
+                if (tier.coins > currentBalance) {
+                    val shortfall = tier.coins - currentBalance
+                    throw IllegalArgumentException(
+                        "Need %,d more coins for %s %s.".format(
+                            shortfall,
+                            tier.tierLabel,
+                            if (isRedeem) "Redeem Code" else "UPI Cash"
+                        )
+                    )
+                }
+
+                val userName = (userSnap.getString("displayName") ?: profile.displayName).ifBlank { "Member" }.take(60)
+                val userEmail = (userSnap.getString("email") ?: profile.email).ifBlank { "$uid@maxtask.app" }.take(120)
+
+                val payoutPayload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "userEmail" to userEmail,
+                    "userName" to userName,
+                    "type" to if (isRedeem) "REDEEM_CODE" else "UPI",
+                    "tierLabel" to tier.tierLabel,
+                    "amountInr" to tier.amountInr,
+                    "coins" to tier.coins,
+                    "amountCoins" to tier.coins,
+                    "status" to "PENDING",
+                    "amountReserved" to true,
+                    "reservedRefunded" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (isRedeem) {
+                    payoutPayload["deliveryContact"] = cleanContact.take(120)
+                } else {
+                    payoutPayload["upiId"] = cleanUpi.take(100)
+                }
+
+                tx.set(payoutRef, payoutPayload.filterValues { it != null })
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "availableBalance" to (currentBalance - tier.coins),
+                        "reservedBalance" to (currentReserved + tier.coins),
+                        "activeWithdrawalId" to pid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val txTitle = if (isRedeem) {
+                    "${tier.tierLabel} Play Redeem Code Reserved"
+                } else {
+                    "${tier.tierLabel} UPI Cash Reserved ($cleanUpi)"
+                }.take(120)
+
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "type" to "WITHDRAWAL",
+                        "direction" to "DEBIT",
+                        "amountCoins" to tier.coins,
+                        "title" to txTitle,
+                        "referenceId" to pid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                WithdrawalRequest(
+                    id = pid,
+                    userId = uid,
+                    userEmail = userEmail,
+                    userName = userName,
+                    type = if (isRedeem) "REDEEM_CODE" else "UPI",
+                    tierLabel = tier.tierLabel,
+                    amountInr = tier.amountInr,
+                    coins = tier.coins,
+                    upiId = if (isRedeem) "" else cleanUpi,
+                    deliveryContact = if (isRedeem) cleanContact else null,
+                    amountCoins = tier.coins,
+                    status = "PENDING",
+                    amountReserved = true,
+                    reservedRefunded = false,
+                    sourceCollection = "payout_requests"
+                )
+            }.await()
+
+            Result.success(created)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
