@@ -27,13 +27,11 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
@@ -43,8 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +68,7 @@ import coil.compose.AsyncImage
 import com.example.data.model.AppSettings
 import com.example.data.model.ReferralRecord
 import com.example.data.model.UserProfile
+import com.example.ui.components.CyanFeatureIconBadge
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassEmptyState
 import com.example.ui.components.GlassPrimaryButton
@@ -80,11 +77,14 @@ import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.GlassTextField
 import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.CyanBadgeBorder
+import com.example.ui.theme.CyanBadgeFill
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
+import com.example.ui.theme.CyanIconContainer
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.PureWhite
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.TelegramBlue
 
 @Composable
 fun ProfileScreen(
@@ -143,15 +143,15 @@ fun ProfileScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("profile_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Centered Telegram-Style Profile Header
+        // 1. Centered Dark-Navy & Cyan Profile Header Card
         item(key = "telegram_profile_header", contentType = "profile_header") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                elevated = true,
-                accentGlow = TelegramBlue,
+                cornerRadius = 20.dp,
+                accentGlow = CyanHighlight,
                 contentPadding = PaddingValues(18.dp)
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -162,14 +162,14 @@ fun ProfileScreen(
                             .align(Alignment.TopEnd)
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(colors.accentTint)
-                            .border(1.dp, colors.accentBorder, CircleShape)
+                            .background(CyanIconContainer)
+                            .border(1.dp, CyanBadgeBorder.copy(alpha = 0.6f), CircleShape)
                             .testTag("profile_qr_share_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.QrCode2,
                             contentDescription = "Referral Pass & Share",
-                            tint = colors.accent,
+                            tint = CyanHighlight,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -180,13 +180,13 @@ fun ProfileScreen(
                             .padding(top = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Centered Avatar
+                        // Centered Avatar with Cyan Gradient Ring
                         Box(
                             modifier = Modifier
                                 .size(84.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.linearGradient(listOf(TelegramBlue, RoyalBlue))
+                                    Brush.linearGradient(listOf(CyanGlowStart, CyanGlowEnd))
                                 )
                                 .padding(2.5.dp)
                                 .clip(CircleShape)
@@ -204,7 +204,7 @@ fun ProfileScreen(
                                 Text(
                                     text = (displayName.firstOrNull()?.uppercaseChar() ?: 'M').toString(),
                                     style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.accent
+                                    color = CyanHighlight
                                 )
                             }
                         }
@@ -226,7 +226,7 @@ fun ProfileScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Verified,
                                 contentDescription = "Verified",
-                                tint = TelegramBlue,
+                                tint = CyanHighlight,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -252,34 +252,34 @@ fun ProfileScreen(
             }
         }
 
-        // 2. Telegram-Style Quick Action Rectangular Buttons
+        // 2. Quick Action Tiles with Circular Dark-Cyan Icon Badges
         item(key = "quick_actions_row", contentType = "quick_actions") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TelegramQuickActionTile(
+                ProfileQuickActionTile(
                     icon = Icons.Rounded.Edit,
                     label = "Edit Profile",
                     testTagName = "edit_display_name_button",
                     onClick = { showEditNameDialog = true },
                     modifier = Modifier.weight(1f)
                 )
-                TelegramQuickActionTile(
+                ProfileQuickActionTile(
                     icon = Icons.Rounded.Share,
                     label = "Refer & Earn",
                     testTagName = "share_referral_link_button",
                     onClick = { shareReferralInvite() },
                     modifier = Modifier.weight(1f)
                 )
-                TelegramQuickActionTile(
+                ProfileQuickActionTile(
                     icon = Icons.Rounded.AccountBalanceWallet,
                     label = "Payout Info",
                     testTagName = "profile_payout_info_button",
                     onClick = onNavigateToWallet,
                     modifier = Modifier.weight(1f)
                 )
-                TelegramQuickActionTile(
+                ProfileQuickActionTile(
                     icon = Icons.Rounded.HelpOutline,
                     label = "Support",
                     testTagName = "profile_support_button",
@@ -289,71 +289,16 @@ fun ProfileScreen(
             }
         }
 
-        // 3. Grouped Telegram Settings Card with 0.5.dp Dividers + Instant Dark/Light Toggle
+        // 3. Grouped Account & Payout Settings Card
         item(key = "settings_group_card", contentType = "settings_group") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 20.dp,
                 contentPadding = PaddingValues(0.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Instant Dark / Light Mode Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onToggleDarkMode(!isDarkMode) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .testTag("theme_mode_toggle_row"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.accentTint),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                                contentDescription = "Theme Mode",
-                                tint = colors.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Appearance",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = if (isDarkMode) "OLED Dark Mode" else "Crisp Light Mode",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isDarkMode,
-                            onCheckedChange = onToggleDarkMode,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = PureWhite,
-                                checkedTrackColor = TelegramBlue,
-                                uncheckedThumbColor = PureWhite,
-                                uncheckedTrackColor = colors.borderStrong,
-                                uncheckedBorderColor = Color.Transparent
-                            ),
-                            modifier = Modifier.testTag("theme_mode_switch")
-                        )
-                    }
-
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = colors.divider,
-                        modifier = Modifier.padding(start = 64.dp)
-                    )
-
                     // Account Email Row
-                    TelegramSettingsRow(
+                    ProfileSettingsRow(
                         icon = Icons.Rounded.Email,
                         title = profile?.email?.ifBlank { "Not set" } ?: "Syncing...",
                         subtitle = "Verified Email Address",
@@ -361,13 +306,13 @@ fun ProfileScreen(
                     )
 
                     HorizontalDivider(
-                        thickness = 0.5.dp,
+                        thickness = 0.8.dp,
                         color = colors.divider,
-                        modifier = Modifier.padding(start = 64.dp)
+                        modifier = Modifier.padding(start = 66.dp)
                     )
 
                     // Copyable User ID Row
-                    TelegramSettingsRow(
+                    ProfileSettingsRow(
                         icon = Icons.Rounded.Fingerprint,
                         title = shortUserId,
                         subtitle = "User ID • Tap to copy",
@@ -382,16 +327,16 @@ fun ProfileScreen(
                     )
 
                     HorizontalDivider(
-                        thickness = 0.5.dp,
+                        thickness = 0.8.dp,
                         color = colors.divider,
-                        modifier = Modifier.padding(start = 64.dp)
+                        modifier = Modifier.padding(start = 66.dp)
                     )
 
                     // Payout Threshold Row
-                    TelegramSettingsRow(
+                    ProfileSettingsRow(
                         icon = Icons.Rounded.AccountBalanceWallet,
                         title = "Min ${settings.minWithdrawalCoins} • Max ${settings.maxWithdrawalCoins} Coins",
-                        subtitle = "UPI Payout Limits & Rules",
+                        subtitle = "Google Play Redeem & UPI Payout Rules",
                         trailingIcon = Icons.Rounded.ChevronRight,
                         onClick = onNavigateToWallet
                     )
@@ -403,7 +348,8 @@ fun ProfileScreen(
         item(key = "referral_hub", contentType = "referral_hub") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentGlow = BorderGrey
+                cornerRadius = 20.dp,
+                accentGlow = CyanHighlight
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -415,13 +361,13 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.CardGiftcard,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(22.dp)
+                            CyanFeatureIconBadge(
+                                icon = Icons.Rounded.CardGiftcard,
+                                contentDescription = "Referral Program",
+                                size = 38.dp,
+                                iconSize = 20.dp
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = "Referral Program",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -446,7 +392,7 @@ fun ProfileScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(colors.inputSurface)
-                            .border(1.dp, colors.accentBorder, RoundedCornerShape(14.dp))
+                            .border(1.dp, CyanBadgeBorder.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Row(
@@ -463,9 +409,9 @@ fun ProfileScreen(
                                 Text(
                                     text = myCode,
                                     fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     fontSize = 21.sp,
-                                    color = colors.accent
+                                    color = CyanHighlight
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -481,7 +427,7 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.ContentCopy,
                                         contentDescription = "Copy referral code",
-                                        tint = colors.accent
+                                        tint = CyanHighlight
                                     )
                                 }
                                 IconButton(
@@ -503,7 +449,7 @@ fun ProfileScreen(
                     ) {
                         ReferralStatTile("Invited", "${referrals.size}", colors.textPrimary, Modifier.weight(1f))
                         ReferralStatTile("Verified", "$successfulReferrals", colors.statusPositiveFg, Modifier.weight(1f))
-                        ReferralStatTile("Earned", "${profile?.totalReferralEarnings ?: 0L}", colors.accent, Modifier.weight(1f))
+                        ReferralStatTile("Earned", "${profile?.totalReferralEarnings ?: 0L}", CyanHighlight, Modifier.weight(1f))
                     }
                 }
             }
@@ -511,7 +457,7 @@ fun ProfileScreen(
 
         // 5. Apply a Friend's Referral Code
         item(key = "apply_referral_card", contentType = "apply_referral") {
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = BorderGrey) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -531,7 +477,7 @@ fun ProfileScreen(
                                 text = "Applied code: ${myReferralClaim.referralCode}",
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                color = colors.accent
+                                color = CyanHighlight
                             )
                             GlassStatusPill(
                                 label = myReferralClaim.status,
@@ -584,8 +530,9 @@ fun ProfileScreen(
             items(referrals, key = { it.id }, contentType = { "referral_row" }) { ref ->
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
                     contentPadding = PaddingValues(14.dp),
-                    accentGlow = if (ref.status == "CREDITED") TelegramBlue else BorderGrey
+                    accentGlow = if (ref.status == "CREDITED") CyanHighlight else BorderGrey
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -609,7 +556,7 @@ fun ProfileScreen(
                                 text = "+${ref.bonusCoins} COINS",
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                color = if (ref.status == "CREDITED") colors.statusPositiveFg else colors.textPrimary
+                                color = if (ref.status == "CREDITED") CyanHighlight else colors.textPrimary
                             )
                             Spacer(Modifier.height(4.dp))
                             GlassStatusPill(label = ref.status, statusType = ref.status)
@@ -654,7 +601,7 @@ fun ProfileScreen(
                         showEditNameDialog = false
                     }
                 ) {
-                    Text("Save", color = colors.accent, fontWeight = FontWeight.Bold)
+                    Text("Save", color = CyanHighlight, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -686,23 +633,23 @@ fun ProfileScreen(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(colors.accentTint)
-                            .border(1.dp, colors.accentBorder, RoundedCornerShape(18.dp)),
+                            .background(CyanBadgeFill)
+                            .border(1.dp, CyanBadgeBorder, RoundedCornerShape(18.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.QrCode2,
                             contentDescription = "Referral Code",
-                            tint = colors.accent,
+                            tint = CyanHighlight,
                             modifier = Modifier.size(40.dp)
                         )
                     }
                     Text(
                         text = myCode,
                         fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         fontSize = 24.sp,
-                        color = colors.accent
+                        color = CyanHighlight
                     )
                     Text(
                         text = "Share your code to earn +${settings.referralBonusCoins} coins per verified friend.",
@@ -719,7 +666,7 @@ fun ProfileScreen(
                         shareReferralInvite()
                     }
                 ) {
-                    Text("Share Invite", color = colors.accent, fontWeight = FontWeight.Bold)
+                    Text("Share Invite", color = CyanHighlight, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -752,7 +699,7 @@ fun ProfileScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Rewarded Ads credit your wallet immediately upon completion. Task proofs and UPI withdrawals are verified by administrators.",
+                        text = "Rewarded Ads credit your wallet immediately upon completion. Task proofs, Google Play Redeem Codes, and UPI withdrawals are verified by administrators.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -760,13 +707,13 @@ fun ProfileScreen(
                         text = "Your Account ID: ${profile?.userId?.ifBlank { profile.id } ?: "Loading..."}",
                         fontFamily = MonoFontFamily,
                         fontSize = 12.sp,
-                        color = colors.accent
+                        color = CyanHighlight
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showSupportDialog = false }) {
-                    Text("Got It", color = colors.accent, fontWeight = FontWeight.Bold)
+                    Text("Got It", color = CyanHighlight, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -774,7 +721,7 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun TelegramQuickActionTile(
+private fun ProfileQuickActionTile(
     icon: ImageVector,
     label: String,
     testTagName: String,
@@ -789,7 +736,7 @@ private fun TelegramQuickActionTile(
         color = colors.cardSurface,
         border = BorderStroke(1.dp, colors.border),
         modifier = modifier
-            .height(74.dp)
+            .height(82.dp)
             .testTag(testTagName)
     ) {
         Column(
@@ -799,11 +746,11 @@ private fun TelegramQuickActionTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
+            CyanFeatureIconBadge(
+                icon = icon,
                 contentDescription = label,
-                tint = colors.accent,
-                modifier = Modifier.size(22.dp)
+                size = 34.dp,
+                iconSize = 18.dp
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -822,7 +769,7 @@ private fun TelegramQuickActionTile(
 }
 
 @Composable
-private fun TelegramSettingsRow(
+private fun ProfileSettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -834,30 +781,22 @@ private fun TelegramSettingsRow(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
     } else {
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
     }
     Row(
         modifier = rowMod,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.subtleSurface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(19.dp)
-            )
-        }
+        CyanFeatureIconBadge(
+            icon = icon,
+            contentDescription = null,
+            size = 38.dp,
+            iconSize = 19.dp
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -879,7 +818,7 @@ private fun TelegramSettingsRow(
             Icon(
                 imageVector = trailingIcon,
                 contentDescription = null,
-                tint = colors.textMuted,
+                tint = CyanHighlight,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -897,7 +836,7 @@ private fun ReferralStatTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.subtleSurface)
+            .background(colors.inputSurface)
             .border(1.dp, colors.border, RoundedCornerShape(12.dp))
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
@@ -46,7 +44,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,11 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,14 +64,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.model.AdClaim
 import com.example.data.model.Announcement
 import com.example.data.model.AppSettings
@@ -89,23 +80,31 @@ import com.example.data.model.UserNotification
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
 import com.example.ui.components.CoinValueText
+import com.example.ui.components.CyanFeatureIconBadge
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassEmptyState
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
+import com.example.ui.components.MaxTaskBadgeChip
 import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.CyanBadgeBorder
+import com.example.ui.theme.CyanBadgeFill
+import com.example.ui.theme.CyanBadgeText
+import com.example.ui.theme.CyanBorderSubtle
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
+import com.example.ui.theme.CyanIconContainer
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.NavyCardElevated
+import com.example.ui.theme.NavyCardSurface
+import com.example.ui.theme.NavyInputSurface
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SkyBlueSoft
 import com.example.ui.theme.TelegramBlue
-import com.example.ui.theme.VaultBlueEnd
-import com.example.ui.theme.VaultNavyMid
-import com.example.ui.theme.VaultNavyStart
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import java.text.SimpleDateFormat
@@ -132,11 +131,6 @@ fun HomeScreen(
     val colors = MaxTaskTheme.colors
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-
-    // Discreet 7-tap entry on MAX TASK logo to open the Secret Admin Panel
-    var logoTapCount by remember { mutableIntStateOf(0) }
-    var lastTapMs by remember { mutableLongStateOf(0L) }
-    var showNotificationsDialog by remember { mutableStateOf(false) }
 
     val todayAdClaims = remember(adClaims, todayDateKey) {
         adClaims.filter { it.dateKey == todayDateKey }
@@ -165,7 +159,6 @@ fun HomeScreen(
         }.sumOf { it.amountCoins }
     }
 
-    val unreadCount = remember(notifications) { notifications.count { !it.read } }
     val submissionByTaskId = remember(submissions) { submissions.associateBy { it.taskId } }
     val previewTasks = remember(tasks) { tasks.take(4) }
     val previewAnnouncements = remember(announcements) { announcements.take(3) }
@@ -180,138 +173,69 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("home_dashboard_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Compact Telegram-Style Header
-        item(key = "top_bar", contentType = "header") {
+        // 1. Clean Greeting & Verified Status Row
+        item(key = "welcome_row", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            val now = System.currentTimeMillis()
-                            logoTapCount = if (now - lastTapMs <= 2200L) logoTapCount + 1 else 1
-                            lastTapMs = now
-                            if (logoTapCount in 5..6) {
-                                onStatusMessage("${7 - logoTapCount} more tap(s) to open Admin Vault")
-                            } else if (logoTapCount >= 7) {
-                                logoTapCount = 0
-                                onSecretAdminTriggered()
-                            }
-                        }
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
-                        .testTag("max_task_logo_button")
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_maxtask_app_icon),
-                        contentDescription = "Max Task logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, colors.accentBorder, RoundedCornerShape(12.dp))
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = displayName,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = "Verified account",
-                                tint = TelegramBlue,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "MAX TASK • Instant Cloud Rewards",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
+                            text = "Welcome, $displayName",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = colors.textPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Verified account",
+                            tint = CyanHighlight,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Watch daily ads & complete tasks for instant rewards",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        IconButton(
-                            onClick = { showNotificationsDialog = true },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(colors.cardSurface)
-                                .border(1.dp, colors.border, CircleShape)
-                                .testTag("home_notifications_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Notifications,
-                                contentDescription = "Notifications",
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        if (unreadCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(TelegramBlue),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = unreadCount.coerceAtMost(9).toString(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = PureWhite
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentTint)
-                            .border(1.2.dp, colors.accentBorder, CircleShape)
-                            .clickable { onNavigateTab("profile") }
-                            .testTag("home_profile_avatar"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!profile?.photoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = profile?.photoUrl,
-                                contentDescription = "Profile photo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Text(
-                                text = (displayName.firstOrNull()?.uppercaseChar() ?: 'M').toString(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = colors.accent
-                            )
-                        }
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(CyanIconContainer)
+                        .border(1.2.dp, CyanBadgeBorder.copy(alpha = 0.7f), CircleShape)
+                        .clickable { onNavigateTab("profile") }
+                        .testTag("home_profile_avatar"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!profile?.photoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = profile?.photoUrl,
+                            contentDescription = "Profile photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = (displayName.firstOrNull()?.uppercaseChar() ?: 'M').toString(),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = CyanHighlight
+                        )
                     }
                 }
             }
@@ -334,9 +258,9 @@ fun HomeScreen(
             }
         }
 
-        // 2. Modern High-Contrast Vault Card (Dark Navy -> Electric Blue Gradient)
+        // 2. Official Dark-Navy & Cyan Vault Balance Card
         item(key = "hero_wallet", contentType = "hero_vault") {
-            val heroShape = RoundedCornerShape(24.dp)
+            val heroShape = RoundedCornerShape(20.dp)
             Surface(
                 onClick = { onNavigateTab("wallet") },
                 shape = heroShape,
@@ -344,7 +268,7 @@ fun HomeScreen(
                 border = BorderStroke(
                     width = 1.dp,
                     brush = Brush.linearGradient(
-                        listOf(TelegramBlue.copy(alpha = 0.65f), RoyalBlue.copy(alpha = 0.35f))
+                        listOf(CyanBadgeBorder.copy(alpha = 0.75f), CyanBorderSubtle)
                     )
                 ),
                 modifier = Modifier
@@ -360,7 +284,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(VaultNavyStart, VaultNavyMid, VaultBlueEnd)
+                                colors = listOf(NavyCardElevated, NavyCardSurface, CyanIconContainer)
                             )
                         )
                 ) {
@@ -380,32 +304,14 @@ fun HomeScreen(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp
                                 ),
-                                color = PureWhite.copy(alpha = 0.78f)
+                                color = colors.textSecondary
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (profile?.accountBlocked == true) colors.statusNegativeBg
-                                        else PureWhite.copy(alpha = 0.14f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (profile?.accountBlocked == true) colors.statusNegativeFg.copy(alpha = 0.5f)
-                                        else SkyBlueSoft.copy(alpha = 0.45f),
-                                        RoundedCornerShape(50)
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = if (profile?.accountBlocked == true) "RESTRICTED" else "VERIFIED VAULT ✓",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp
-                                    ),
-                                    color = PureWhite,
-                                    maxLines = 1
+                            if (profile?.accountBlocked == true) {
+                                GlassStatusPill(label = "RESTRICTED", statusType = "BLOCKED")
+                            } else {
+                                MaxTaskBadgeChip(
+                                    text = "VERIFIED VAULT",
+                                    leadingIcon = Icons.Rounded.Verified
                                 )
                             }
                         }
@@ -415,7 +321,7 @@ fun HomeScreen(
                         CoinValueText(
                             coins = profile?.availableBalance ?: 0L,
                             fontSizeSp = 34,
-                            color = PureWhite
+                            color = CyanHighlight
                         )
 
                         Spacer(Modifier.height(16.dp))
@@ -426,7 +332,7 @@ fun HomeScreen(
                         ) {
                             VaultMetricTile(
                                 icon = Icons.Rounded.TrendingUp,
-                                iconTint = SkyBlueSoft,
+                                iconTint = CyanHighlight,
                                 label = "Total Earned",
                                 value = "%,d".format(profile?.totalEarned ?: 0L),
                                 modifier = Modifier.weight(1f)
@@ -440,7 +346,7 @@ fun HomeScreen(
                             )
                             VaultMetricTile(
                                 icon = Icons.Rounded.Schedule,
-                                iconTint = PureWhite.copy(alpha = 0.85f),
+                                iconTint = CyanBadgeText,
                                 label = "Pending",
                                 value = "%,d".format(totalPendingRewards),
                                 modifier = Modifier.weight(1f)
@@ -451,12 +357,12 @@ fun HomeScreen(
             }
         }
 
-        // 3. Daily Rewarded Ads Card
+        // 3. Daily Rewarded Ads Card (Dark Slate-Navy #102332 + Circular Cyan Icon Badge + Glowing Cyan Button)
         item(key = "daily_ads_section", contentType = "daily_ads") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentGlow = TelegramBlue,
-                elevated = true
+                accentGlow = CyanHighlight,
+                cornerRadius = 20.dp
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -468,22 +374,12 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(listOf(TelegramBlue, RoyalBlue))
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Rewarded Ads",
-                                    tint = PureWhite,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
+                            CyanFeatureIconBadge(
+                                icon = Icons.Rounded.PlayArrow,
+                                contentDescription = "Rewarded Ads",
+                                size = 46.dp,
+                                iconSize = 26.dp
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -496,7 +392,7 @@ fun HomeScreen(
                                 Text(
                                     text = "+${settings.rewardPerAd} coins instant wallet credit",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
+                                    color = CyanHighlight,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -504,7 +400,7 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         GlassStatusPill(
-                            label = if (settings.adsEnabled) "$remainingAds Remaining" else "Paused",
+                            label = if (settings.adsEnabled) "$remainingAds Left" else "Paused",
                             statusType = if (settings.adsEnabled && remainingAds > 0) "ACTIVE" else "PENDING"
                         )
                     }
@@ -517,8 +413,8 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(50)),
-                        color = TelegramBlue,
-                        trackColor = colors.subtleSurface,
+                        color = CyanGlowStart,
+                        trackColor = NavyInputSurface,
                         strokeCap = StrokeCap.Round
                     )
 
@@ -555,7 +451,7 @@ fun HomeScreen(
             }
         }
 
-        // 4. Available Tasks (Clean Telegram-Style Grouped List)
+        // 4. Available Tasks Grouped Card
         item(key = "tasks_preview_header", contentType = "section_header") {
             GlassSectionHeader(
                 title = "Available Tasks",
@@ -577,6 +473,7 @@ fun HomeScreen(
             item(key = "tasks_grouped_list", contentType = "tasks_group") {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp,
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -589,7 +486,7 @@ fun HomeScreen(
                             )
                             if (index < previewTasks.lastIndex) {
                                 HorizontalDivider(
-                                    thickness = 0.5.dp,
+                                    thickness = 0.8.dp,
                                     color = colors.divider,
                                     modifier = Modifier.padding(start = 68.dp)
                                 )
@@ -635,26 +532,18 @@ fun HomeScreen(
         item(key = "referral_highlight", contentType = "referral_card") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentGlow = TelegramBlue
+                cornerRadius = 20.dp,
+                accentGlow = CyanHighlight
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentTint)
-                                .border(1.dp, colors.accentBorder, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CardGiftcard,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
+                        CyanFeatureIconBadge(
+                            icon = Icons.Rounded.CardGiftcard,
+                            contentDescription = "Refer and earn",
+                            size = 44.dp,
+                            iconSize = 22.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Invite & Earn +${settings.referralBonusCoins} Coins",
@@ -679,7 +568,7 @@ fun HomeScreen(
                         val code = profile?.referralCode.orEmpty().ifBlank { "LOADING" }
                         GlassSecondaryButton(
                             text = "Copy $code",
-                            accentColor = TelegramBlue,
+                            accentColor = CyanBadgeText,
                             testTagName = "home_copy_referral_button",
                             onClick = {
                                 if (code != "LOADING") {
@@ -724,7 +613,7 @@ fun HomeScreen(
                 key = { "ann_${it.id}" },
                 contentType = { "announcement" }
             ) { ann ->
-                GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = TelegramBlue) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = CyanHighlight) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -779,14 +668,6 @@ fun HomeScreen(
             }
         }
     }
-
-    if (showNotificationsDialog) {
-        NotificationsDialog(
-            notifications = notifications,
-            onDismiss = { showNotificationsDialog = false },
-            onMarkRead = onMarkNotificationRead
-        )
-    }
 }
 
 @Composable
@@ -797,11 +678,12 @@ private fun VaultMetricTile(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(PureWhite.copy(alpha = 0.10f))
-            .border(1.dp, PureWhite.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+            .background(NavyInputSurface.copy(alpha = 0.85f))
+            .border(1.dp, CyanBorderSubtle, RoundedCornerShape(14.dp))
             .padding(horizontal = 9.dp, vertical = 10.dp)
     ) {
         Row(
@@ -817,7 +699,7 @@ private fun VaultMetricTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = PureWhite.copy(alpha = 0.80f),
+                color = colors.textSecondary,
                 maxLines = 1,
                 softWrap = false
             )
@@ -855,21 +737,12 @@ private fun TelegramTaskListRow(
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(colors.accentTint)
-                .border(1.dp, colors.accentBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = taskIcon,
-                contentDescription = task.category,
-                tint = colors.accent,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        CyanFeatureIconBadge(
+            icon = taskIcon,
+            contentDescription = task.category,
+            size = 42.dp,
+            iconSize = 20.dp
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -901,8 +774,8 @@ private fun TelegramTaskListRow(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(colors.accentTint)
-                .border(1.dp, colors.accentBorder, RoundedCornerShape(50))
+                .background(CyanBadgeFill)
+                .border(1.dp, CyanBadgeBorder, RoundedCornerShape(50))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             Text(
@@ -910,7 +783,7 @@ private fun TelegramTaskListRow(
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
-                color = colors.accent,
+                color = CyanBadgeText,
                 maxLines = 1
             )
         }
@@ -922,13 +795,12 @@ private fun PromoBannerCard(
     banner: PromoBanner,
     onAction: () -> Unit
 ) {
-    val colors = MaxTaskTheme.colors
     val shape = RoundedCornerShape(20.dp)
     Surface(
         onClick = onAction,
         shape = shape,
-        color = colors.cardElevated,
-        border = BorderStroke(1.dp, colors.accentBorder),
+        color = NavyCardSurface,
+        border = BorderStroke(1.dp, CyanBadgeBorder.copy(alpha = 0.6f)),
         modifier = Modifier
             .width(284.dp)
             .height(144.dp)
@@ -942,7 +814,7 @@ private fun PromoBannerCard(
                 .fillMaxSize()
                 .background(
                     Brush.linearGradient(
-                        listOf(VaultNavyStart, VaultNavyMid, RoyalBlue.copy(alpha = 0.85f))
+                        listOf(NavyCardElevated, NavyCardSurface, CyanBadgeFill)
                     )
                 )
                 .padding(16.dp)
@@ -964,7 +836,7 @@ private fun PromoBannerCard(
                     Text(
                         text = banner.subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = PureWhite.copy(alpha = 0.80f),
+                        color = MaxTaskTheme.colors.textSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -978,7 +850,7 @@ private fun PromoBannerCard(
 fun TransactionRowCard(tx: WalletTransaction) {
     val colors = MaxTaskTheme.colors
     val isCredit = tx.direction == "CREDIT"
-    val accent = if (isCredit) colors.statusPositiveFg else colors.statusNegativeFg
+    val accent = if (isCredit) CyanHighlight else colors.statusNegativeFg
     val dateStr = remember(tx.createdAt) {
         tx.createdAt?.let {
             SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(it.toDate())
@@ -986,7 +858,8 @@ fun TransactionRowCard(tx: WalletTransaction) {
     }
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        accentGlow = if (isCredit) TelegramBlue else BorderGrey,
+        cornerRadius = 16.dp,
+        accentGlow = if (isCredit) CyanHighlight else BorderGrey,
         contentPadding = PaddingValues(14.dp)
     ) {
         Row(
@@ -1022,7 +895,7 @@ fun TransactionRowCard(tx: WalletTransaction) {
 }
 
 @Composable
-private fun NotificationsDialog(
+fun NotificationsDialog(
     notifications: List<UserNotification>,
     onDismiss: () -> Unit,
     onMarkRead: (String) -> Unit
@@ -1095,7 +968,7 @@ private fun NotificationsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = colors.accent, fontWeight = FontWeight.Bold)
+                Text("Close", color = CyanHighlight, fontWeight = FontWeight.Bold)
             }
         }
     )

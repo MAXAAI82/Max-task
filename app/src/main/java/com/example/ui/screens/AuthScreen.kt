@@ -10,8 +10,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,14 +44,12 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -72,10 +67,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -86,22 +79,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
-import com.example.R
 import com.example.auth.onEmailSignInClicked
 import com.example.auth.onEmailSignUpClicked
 import com.example.auth.onGoogleSignInClicked
+import com.example.ui.components.CyanFeatureIconBadge
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassPrimaryButton
+import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.GlassWaterBackground
-import com.example.ui.theme.BorderGrey
+import com.example.ui.components.MaxTaskBadgeChip
+import com.example.ui.components.MaxTaskBrandLogo
+import com.example.ui.theme.CyanBorderSubtle
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.DeepNavyInk
 import com.example.ui.theme.MaxTaskTheme
-import com.example.ui.theme.PureWhite
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SkyBlueSoft
-import com.example.ui.theme.TelegramBlue
-import com.example.ui.theme.VaultBlueEnd
-import com.example.ui.theme.VaultNavyMid
-import com.example.ui.theme.VaultNavyStart
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -111,7 +103,6 @@ import kotlinx.coroutines.delay
 fun GlassSplashScreen(
     onFinished: () -> Unit
 ) {
-    val colors = MaxTaskTheme.colors
     val pulse = rememberInfiniteTransition(label = "splash_pulse")
     val scale by pulse.animateFloat(
         initialValue = 0.96f,
@@ -138,39 +129,19 @@ fun GlassSplashScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Box(
-                modifier = Modifier
-                    .size(116.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        shape = RoundedCornerShape(30.dp)
-                        clip = true
-                    }
-                    .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(listOf(TelegramBlue, RoyalBlue)),
-                        shape = RoundedCornerShape(30.dp)
-                    )
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_maxtask_app_icon),
-                    contentDescription = "Max Task Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                MaxTaskBrandLogo(
+                    compact = false,
+                    iconSize = 96.dp,
+                    cornerRadius = 22.dp
                 )
             }
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = "MAX TASK",
-                style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                color = colors.textPrimary
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "PREMIUM REWARD PLATFORM",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = colors.accent
-            )
+            Spacer(Modifier.height(18.dp))
+            MaxTaskBadgeChip(text = "New v1.1 Update Live!")
         }
     }
 }
@@ -259,88 +230,109 @@ fun AuthScreen(
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Sleek Dark Navy -> Electric Blue Hero Header
-                val heroShape = RoundedCornerShape(24.dp)
-                Surface(
-                    shape = heroShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, TelegramBlue.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            shape = heroShape
-                            clip = true
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(listOf(VaultNavyStart, VaultNavyMid, VaultBlueEnd))
-                            )
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_maxtask_app_icon),
-                            contentDescription = "Max Task Emblem",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.2.dp, SkyBlueSoft.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                // Official Website Hero Section: Badge + MaxTaskBrandLogo + Tagline + Cyan Google CTA
+                MaxTaskBadgeChip(text = "New v1.1 Update Live!")
+
+                Spacer(Modifier.height(20.dp))
+
+                MaxTaskBrandLogo(
+                    compact = false,
+                    iconSize = 86.dp,
+                    cornerRadius = 22.dp
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = "Watch Daily Rewarded Ads, Complete Simple Tasks & Earn Instant Redeem Codes & UPI Rewards.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+
+                Spacer(Modifier.height(22.dp))
+
+                // Primary Cyan-to-Sky-Blue Gradient "Continue with Google" Hero Button
+                GlassPrimaryButton(
+                    text = "Continue with Google",
+                    icon = Icons.Rounded.VerifiedUser,
+                    loading = isGoogleLoading,
+                    enabled = !anyBusy,
+                    pillShape = true,
+                    testTagName = "google_sign_in_button",
+                    onClick = {
+                        errorMessage = null
+                        isGoogleLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = { user ->
+                                isGoogleLoading = false
+                                onAuthSuccess(user)
+                            },
+                            onAuthError = { msg ->
+                                isGoogleLoading = false
+                                errorMessage = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            },
+                            scope = scope,
+                            onAuthCancelled = { reason ->
+                                isGoogleLoading = false
+                                val cancelMsg = if (!reason.isNullOrBlank()) {
+                                    "Google Sign-In cancelled: $reason"
+                                } else {
+                                    "Google Sign-In cancelled."
+                                }
+                                Toast.makeText(
+                                    context,
+                                    cancelMsg,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         )
-                        Spacer(Modifier.width(14.dp))
-                        Column {
-                            Text(
-                                text = "MAX TASK",
-                                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                                color = PureWhite
-                            )
-                            Text(
-                                text = "Verified Tasks • Rewarded Ads • UPI Wallet",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = SkyBlueSoft
-                            )
-                        }
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        thickness = 1.dp,
+                        color = CyanBorderSubtle
+                    )
+                    Text(
+                        text = "  OR CONTINUE WITH EMAIL  ",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = colors.textMuted
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        thickness = 1.dp,
+                        color = CyanBorderSubtle
+                    )
                 }
 
                 Spacer(Modifier.height(16.dp))
 
-                // Main Authentication Card
+                // Dark Slate-Navy (#102332) Email Auth Card with Subtle Cyan Border (#1E3D52)
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    elevated = true,
-                    accentGlow = TelegramBlue
+                    cornerRadius = 20.dp,
+                    elevated = false
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = if (isSignUpMode) "Create Your Reward Vault" else "Sign in to Your Reward Vault",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (isSignUpMode) {
-                                "Register with email & password or continue with Google to sync your rewards."
-                            } else {
-                                "Sign in with your email & password or Google account to access your wallet."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(Modifier.height(16.dp))
-
                         // Segmented Pill Toggle: Sign In / Sign Up
                         Row(
                             modifier = Modifier
@@ -375,11 +367,11 @@ fun AuthScreen(
                             )
                         }
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         val fieldColors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
-                            unfocusedBorderColor = colors.borderStrong,
+                            unfocusedBorderColor = colors.border,
                             focusedContainerColor = colors.inputSurface,
                             unfocusedContainerColor = colors.inputSurface,
                             focusedTextColor = colors.textPrimary,
@@ -528,7 +520,7 @@ fun AuthScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         AnimatedVisibility(
                             visible = errorMessage != null,
@@ -552,81 +544,22 @@ fun AuthScreen(
                             }
                         }
 
-                        // Primary Email Sign In / Sign Up Button
-                        GlassPrimaryButton(
-                            text = if (isSignUpMode) "Create Account" else "Sign In with Email",
+                        GlassSecondaryButton(
+                            text = if (isEmailLoading) {
+                                "Signing in..."
+                            } else if (isSignUpMode) {
+                                "Create Account with Email"
+                            } else {
+                                "Sign In with Email"
+                            },
                             icon = if (isSignUpMode) Icons.Rounded.PersonAdd else Icons.Rounded.Login,
-                            loading = isEmailLoading,
                             enabled = !anyBusy,
-                            pillShape = true,
                             testTagName = "email_auth_submit_button",
                             onClick = { submitEmailAuth() },
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Spacer(Modifier.height(16.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            HorizontalDivider(
-                                modifier = Modifier.weight(1f),
-                                thickness = 0.5.dp,
-                                color = colors.divider
-                            )
-                            Text(
-                                text = "  OR  ",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.textMuted
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.weight(1f),
-                                thickness = 0.5.dp,
-                                color = colors.divider
-                            )
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
-                        GoogleContinueGlassButton(
-                            loading = isGoogleLoading,
-                            enabled = !anyBusy,
-                            onClick = {
-                                errorMessage = null
-                                isGoogleLoading = true
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = { user ->
-                                        isGoogleLoading = false
-                                        onAuthSuccess(user)
-                                    },
-                                    onAuthError = { msg ->
-                                        isGoogleLoading = false
-                                        errorMessage = msg
-                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = { reason ->
-                                        isGoogleLoading = false
-                                        val cancelMsg = if (!reason.isNullOrBlank()) {
-                                            "Google Sign-In cancelled: $reason"
-                                        } else {
-                                            "Google Sign-In cancelled."
-                                        }
-                                        Toast.makeText(
-                                            context,
-                                            cancelMsg,
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -636,12 +569,12 @@ fun AuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Security,
                                 contentDescription = null,
-                                tint = colors.textMuted,
+                                tint = colors.accent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Secured by Firebase Authentication & Cloud Firestore",
+                                text = "Secured by Firebase Auth & Cloud Firestore",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textMuted
                             )
@@ -651,30 +584,29 @@ fun AuthScreen(
 
                 Spacer(Modifier.height(16.dp))
 
-                // Platform Trust Highlights Card
+                // Features Highlight Card (Website-matched dark-navy cards with circular #0D2B3E cyan badges)
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    elevated = false,
-                    accentGlow = BorderGrey
+                    cornerRadius = 20.dp
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AuthFeatureRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = "Admin-Verified Tasks",
-                            desc = "Complete Daily, Social, Special & Featured tasks with proof tracking."
+                            icon = Icons.Rounded.PlayCircle,
+                            title = "Daily Rewarded Ads",
+                            desc = "Watch verified Unity rewarded ads for instant coin wallet credits."
                         )
                         AuthFeatureRow(
-                            icon = Icons.Rounded.PlayCircle,
-                            title = "Unity Rewarded Ads",
-                            desc = "Watch verified Unity rewarded ads with instant wallet credit & daily limits."
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Simple Verified Tasks",
+                            desc = "Complete Daily, Social & Featured missions with transparent proof tracking."
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.AccountBalanceWallet,
-                            title = "Protected Cloud Ledger",
-                            desc = "Immutable Firestore wallet records and UPI withdrawal requests."
+                            title = "Instant Redeem Codes & UPI",
+                            desc = "Withdraw earned coins into Google Play Redeem Codes and direct UPI Cash."
                         )
                     }
                 }
@@ -699,7 +631,13 @@ private fun AuthModeTab(
             .minimumInteractiveComponentSize()
             .height(42.dp)
             .clip(shape)
-            .background(if (selected) TelegramBlue else Color.Transparent)
+            .background(
+                brush = if (selected) {
+                    Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
+                } else {
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                }
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTagName),
         contentAlignment = Alignment.Center
@@ -707,76 +645,10 @@ private fun AuthModeTab(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = if (selected) PureWhite else colors.textSecondary,
+            color = if (selected) DeepNavyInk else colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-private fun GoogleContinueGlassButton(
-    loading: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = MaxTaskTheme.colors
-    val shape = RoundedCornerShape(50)
-    val interactive = enabled && !loading
-    Surface(
-        onClick = onClick,
-        enabled = interactive,
-        shape = shape,
-        color = if (interactive) colors.subtleSurface else colors.inputSurface,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (interactive) colors.accentBorder else colors.border
-        ),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .height(50.dp)
-            .testTag("google_sign_in_button")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = colors.accent,
-                    strokeWidth = 2.4.dp
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentTint)
-                        .border(1.dp, colors.accentBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VerifiedUser,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "Continue with Google",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (interactive) colors.textPrimary else colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
 
@@ -790,32 +662,23 @@ private fun AuthFeatureRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.subtleSurface)
-            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.inputSurface)
+            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(colors.accentTint)
-                .border(1.dp, colors.accentBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        CyanFeatureIconBadge(
+            icon = icon,
+            contentDescription = title,
+            size = 40.dp,
+            iconSize = 20.dp
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = colors.textPrimary
             )
             Text(

@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Redeem
@@ -58,15 +57,21 @@ import com.example.ui.components.GlassEmptyState
 import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.TelegramSearchBar
+import com.example.ui.theme.CyanBadgeBorder
+import com.example.ui.theme.CyanBadgeFill
+import com.example.ui.theme.CyanBadgeText
+import com.example.ui.theme.CyanBorderSubtle
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
+import com.example.ui.theme.CyanIconContainer
+import com.example.ui.theme.DeepNavyInk
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.NavyCardElevated
+import com.example.ui.theme.NavyCardSurface
+import com.example.ui.theme.NavyInputSurface
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SkyBlueSoft
-import com.example.ui.theme.TelegramBlue
-import com.example.ui.theme.VaultBlueEnd
-import com.example.ui.theme.VaultNavyMid
-import com.example.ui.theme.VaultNavyStart
 import com.example.viewmodel.WalletSuccessEvent
 
 @Composable
@@ -158,7 +163,7 @@ fun WalletScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("wallet_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "header", contentType = "header") {
@@ -186,16 +191,16 @@ fun WalletScreen(
             }
         }
 
-        // High-Contrast Telegram-Style Vault Balance Card
+        // Official Dark-Navy & Cyan Balance Card
         item(key = "wallet_summary", contentType = "vault_summary") {
-            val heroShape = RoundedCornerShape(24.dp)
+            val heroShape = RoundedCornerShape(20.dp)
             Surface(
                 shape = heroShape,
                 color = Color.Transparent,
                 border = BorderStroke(
                     1.dp,
                     Brush.linearGradient(
-                        listOf(TelegramBlue.copy(alpha = 0.65f), RoyalBlue.copy(alpha = 0.35f))
+                        listOf(CyanBadgeBorder.copy(alpha = 0.75f), CyanBorderSubtle)
                     )
                 ),
                 modifier = Modifier
@@ -209,7 +214,7 @@ fun WalletScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.linearGradient(listOf(VaultNavyStart, VaultNavyMid, VaultBlueEnd))
+                            Brush.linearGradient(listOf(NavyCardElevated, NavyCardSurface, CyanIconContainer))
                         )
                         .padding(20.dp)
                 ) {
@@ -224,14 +229,14 @@ fun WalletScreen(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
                             ),
-                            color = PureWhite.copy(alpha = 0.78f)
+                            color = colors.textSecondary
                         )
                         if (reserved > 0L) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(PureWhite.copy(alpha = 0.16f))
-                                    .border(1.dp, SkyBlueSoft.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .background(CyanBadgeFill)
+                                    .border(1.dp, CyanBadgeBorder, RoundedCornerShape(50))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -240,13 +245,13 @@ fun WalletScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
                                     ),
-                                    color = PureWhite
+                                    color = CyanBadgeText
                                 )
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    CoinValueText(coins = available, fontSizeSp = 34, color = PureWhite)
+                    CoinValueText(coins = available, fontSizeSp = 34, color = CyanHighlight)
                     Spacer(Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -326,7 +331,13 @@ fun WalletScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(50))
-                            .background(if (selected) TelegramBlue else Color.Transparent)
+                            .background(
+                                brush = if (selected) {
+                                    Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                }
+                            )
                             .clickable { activeTab = id }
                             .padding(vertical = 10.dp)
                             .testTag(tag)
@@ -334,9 +345,9 @@ fun WalletScreen(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                             ),
-                            color = if (selected) PureWhite else colors.textSecondary,
+                            color = if (selected) DeepNavyInk else colors.textSecondary,
                             maxLines = 1
                         )
                     }
@@ -438,7 +449,6 @@ fun WalletScreen(
                     }
                 }
 
-                // Latest Payouts preview right below grids so delivered Google Play codes are immediately visible
                 if (withdrawals.isNotEmpty()) {
                     item(key = "recent_payouts_header", contentType = "section_header") {
                         GlassSectionHeader(
@@ -534,10 +544,16 @@ fun WalletScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (selected) TelegramBlue else colors.cardSurface)
+                                        .background(
+                                            brush = if (selected) {
+                                                Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
+                                            } else {
+                                                Brush.horizontalGradient(listOf(CyanBadgeFill, CyanBadgeFill))
+                                            }
+                                        )
                                         .border(
                                             1.dp,
-                                            if (selected) TelegramBlue else colors.border,
+                                            if (selected) CyanGlowStart else colors.border,
                                             RoundedCornerShape(50)
                                         )
                                         .clickable { ledgerFilter = id }
@@ -547,9 +563,9 @@ fun WalletScreen(
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = FontWeight.Bold
                                         ),
-                                        color = if (selected) PureWhite else colors.textSecondary
+                                        color = if (selected) DeepNavyInk else CyanBadgeText
                                     )
                                 }
                             }
@@ -605,17 +621,18 @@ private fun WalletHeroTile(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaxTaskTheme.colors
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(PureWhite.copy(alpha = 0.10f))
-            .border(1.dp, PureWhite.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+            .background(NavyInputSurface.copy(alpha = 0.85f))
+            .border(1.dp, CyanBorderSubtle, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = PureWhite.copy(alpha = 0.80f),
+            color = colors.textSecondary,
             maxLines = 1
         )
         Spacer(Modifier.height(4.dp))

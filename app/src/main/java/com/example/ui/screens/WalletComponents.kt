@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -43,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,16 +63,25 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.PayoutTier
 import com.example.data.model.RedeemRedemption
 import com.example.data.model.WithdrawalRequest
+import com.example.ui.components.CyanFeatureIconBadge
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.GlassTextField
 import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.CyanBadgeBorder
+import com.example.ui.theme.CyanBadgeFill
+import com.example.ui.theme.CyanBadgeText
+import com.example.ui.theme.CyanBorderSubtle
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
+import com.example.ui.theme.CyanIconContainer
+import com.example.ui.theme.DeepNavyInk
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.NavyInputSurface
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.TelegramBlue
 import com.example.viewmodel.WalletSuccessEvent
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -100,7 +110,8 @@ fun NextRewardProgressCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("next_reward_progress_card"),
-        accentGlow = if (unlocked) colors.statusPositiveFg else TelegramBlue,
+        cornerRadius = 18.dp,
+        accentGlow = if (unlocked) colors.statusPositiveFg else CyanHighlight,
         contentPadding = PaddingValues(16.dp)
     ) {
         Column(
@@ -116,25 +127,13 @@ fun NextRewardProgressCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (unlocked) colors.statusPositiveBg else colors.accentTint)
-                            .border(
-                                1.dp,
-                                if (unlocked) colors.statusPositiveFg.copy(alpha = 0.45f) else colors.accentBorder,
-                                CircleShape
-                            )
-                    ) {
-                        Icon(
-                            imageVector = if (unlocked) Icons.Rounded.Verified else Icons.Rounded.RocketLaunch,
-                            contentDescription = "Next reward progress",
-                            tint = if (unlocked) colors.statusPositiveFg else colors.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    CyanFeatureIconBadge(
+                        icon = if (unlocked) Icons.Rounded.Verified else Icons.Rounded.RocketLaunch,
+                        contentDescription = "Next reward progress",
+                        size = 38.dp,
+                        iconSize = 19.dp,
+                        tint = if (unlocked) colors.statusPositiveFg else CyanHighlight
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
@@ -161,10 +160,10 @@ fun NextRewardProgressCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (unlocked) colors.statusPositiveBg else colors.accentTint)
+                        .background(if (unlocked) colors.statusPositiveBg else CyanBadgeFill)
                         .border(
                             1.dp,
-                            if (unlocked) colors.statusPositiveFg.copy(alpha = 0.45f) else colors.accentBorder,
+                            if (unlocked) colors.statusPositiveFg.copy(alpha = 0.45f) else CyanBadgeBorder,
                             RoundedCornerShape(50)
                         )
                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -174,19 +173,19 @@ fun NextRewardProgressCard(
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp,
-                        color = if (unlocked) colors.statusPositiveFg else colors.accent
+                        color = if (unlocked) colors.statusPositiveFg else CyanBadgeText
                     )
                 }
             }
 
-            // Sleek Telegram-style progress track
+            // Glowing Cyan Progress Track
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(9.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(colors.subtleSurface)
-                    .border(1.dp, colors.border, RoundedCornerShape(50))
+                    .background(NavyInputSurface)
+                    .border(1.dp, CyanBorderSubtle, RoundedCornerShape(50))
             ) {
                 Box(
                     modifier = Modifier
@@ -196,9 +195,9 @@ fun NextRewardProgressCard(
                         .background(
                             Brush.horizontalGradient(
                                 if (unlocked) {
-                                    listOf(colors.statusPositiveFg, TelegramBlue)
+                                    listOf(colors.statusPositiveFg, CyanGlowStart)
                                 } else {
-                                    listOf(TelegramBlue, RoyalBlue)
+                                    listOf(CyanGlowStart, CyanGlowEnd)
                                 }
                             )
                         )
@@ -215,7 +214,7 @@ fun NextRewardProgressCard(
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    color = colors.accent
+                    color = CyanHighlight
                 )
                 Text(
                     text = "Nearest: ₹10 Play Code or UPI",
@@ -229,56 +228,51 @@ fun NextRewardProgressCard(
 
 @Composable
 fun GooglePlayPrismIcon(
-    size: Dp = 40.dp,
+    size: Dp = 42.dp,
     modifier: Modifier = Modifier
 ) {
-    val colors = MaxTaskTheme.colors
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.subtleSurface)
-            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+            .clip(CircleShape)
+            .background(CyanIconContainer)
+            .border(1.dp, CyanBadgeBorder.copy(alpha = 0.45f), CircleShape)
     ) {
-        Canvas(modifier = Modifier.size(size * 0.56f)) {
+        Canvas(modifier = Modifier.size(size * 0.52f)) {
             val w = this.size.width
             val h = this.size.height
-            val left = w * 0.12f
-            val right = w * 0.92f
-            val top = h * 0.06f
-            val bottom = h * 0.94f
+            val left = w * 0.14f
+            val right = w * 0.90f
+            val top = h * 0.08f
+            val bottom = h * 0.92f
             val midY = h * 0.5f
             val splitX = w * 0.62f
 
-            // Blue left triangle
             val bluePath = Path().apply {
                 moveTo(left, top)
                 lineTo(splitX, midY)
                 lineTo(left, bottom)
                 close()
             }
-            drawPath(bluePath, color = Color(0xFF00C4FF))
+            drawPath(bluePath, color = Color(0xFF36E2FF))
 
-            // Green top facet
             val greenPath = Path().apply {
                 moveTo(left, top)
                 lineTo(right * 0.85f, h * 0.36f)
                 lineTo(splitX, midY)
                 close()
             }
-            drawPath(greenPath, color = Color(0xFF00E676))
+            drawPath(greenPath, color = Color(0xFF2EE59D))
 
-            // Red bottom facet
             val redPath = Path().apply {
                 moveTo(left, bottom)
                 lineTo(splitX, midY)
                 lineTo(right * 0.85f, h * 0.64f)
                 close()
             }
-            drawPath(redPath, color = Color(0xFFFF3D57))
+            drawPath(redPath, color = Color(0xFFFF5C72))
 
-            // Amber right tip
             val yellowPath = Path().apply {
                 moveTo(splitX, midY)
                 lineTo(right * 0.85f, h * 0.36f)
@@ -286,36 +280,23 @@ fun GooglePlayPrismIcon(
                 lineTo(right * 0.85f, h * 0.64f)
                 close()
             }
-            drawPath(yellowPath, color = Color(0xFFFFC400))
+            drawPath(yellowPath, color = Color(0xFFFBBF24))
         }
     }
 }
 
 @Composable
 fun UpiCashBadgeIcon(
-    size: Dp = 40.dp,
+    size: Dp = 42.dp,
     modifier: Modifier = Modifier
 ) {
-    val colors = MaxTaskTheme.colors
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(TelegramBlue.copy(alpha = 0.22f), RoyalBlue.copy(alpha = 0.14f))
-                )
-            )
-            .border(1.dp, colors.accentBorder, RoundedCornerShape(12.dp))
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.CurrencyRupee,
-            contentDescription = "UPI Cash",
-            tint = colors.accent,
-            modifier = Modifier.size(size * 0.56f)
-        )
-    }
+    CyanFeatureIconBadge(
+        icon = Icons.Rounded.CurrencyRupee,
+        contentDescription = "UPI Cash",
+        modifier = modifier,
+        size = size,
+        iconSize = size * 0.52f
+    )
 }
 
 @Composable
@@ -331,10 +312,12 @@ fun PayoutTierCard(
     val colors = MaxTaskTheme.colors
     val isRedeem = tier.type.equals("REDEEM_CODE", ignoreCase = true)
     val affordable = availableCoins >= tier.coins
-    val cardAccent = if (affordable && withdrawalsEnabled && !hasActiveRequest) TelegramBlue else colors.border
+    val cardAccent = if (affordable && withdrawalsEnabled && !hasActiveRequest) CyanHighlight else colors.border
+    val isActiveAction = withdrawalsEnabled && !hasActiveRequest
 
     GlassCard(
         modifier = modifier.testTag("payout_tier_card_${tier.id}"),
+        cornerRadius = 18.dp,
         accentGlow = cardAccent,
         contentPadding = PaddingValues(14.dp)
     ) {
@@ -356,12 +339,10 @@ fun PayoutTierCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(
-                            if (affordable) colors.statusPositiveBg else colors.accentTint
-                        )
+                        .background(if (affordable) colors.statusPositiveBg else CyanBadgeFill)
                         .border(
                             1.dp,
-                            if (affordable) colors.statusPositiveFg.copy(alpha = 0.4f) else colors.accentBorder,
+                            if (affordable) colors.statusPositiveFg.copy(alpha = 0.45f) else CyanBadgeBorder,
                             RoundedCornerShape(50)
                         )
                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -371,7 +352,7 @@ fun PayoutTierCard(
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = if (affordable) colors.statusPositiveFg else colors.accent,
+                        color = if (affordable) colors.statusPositiveFg else CyanBadgeText,
                         maxLines = 1
                     )
                 }
@@ -395,30 +376,41 @@ fun PayoutTierCard(
                 )
             }
 
-            // Full-width electric blue Withdraw button (always clickable so insufficient balance shows exact shortfall)
+            // Bright Cyan-to-Sky-Blue Withdraw CTA with Bold Dark-Navy (#06141E) Text & Soft Glow
+            val btnShape = RoundedCornerShape(14.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (!withdrawalsEnabled || hasActiveRequest) {
-                            Brush.horizontalGradient(
-                                listOf(colors.subtleSurface, colors.subtleSurface)
+                    .height(42.dp)
+                    .drawBehind {
+                        if (isActiveAction && affordable) {
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    listOf(CyanGlowStart.copy(alpha = 0.28f), CyanGlowEnd.copy(alpha = 0.22f))
+                                ),
+                                topLeft = Offset(-2.dp.toPx(), 1.dp.toPx()),
+                                size = size.copy(width = size.width + 4.dp.toPx(), height = size.height + 3.dp.toPx()),
+                                cornerRadius = CornerRadius(16.dp.toPx())
                             )
+                        }
+                    }
+                    .clip(btnShape)
+                    .background(
+                        if (!isActiveAction) {
+                            Brush.horizontalGradient(listOf(NavyInputSurface, NavyInputSurface))
                         } else if (affordable) {
-                            Brush.horizontalGradient(listOf(TelegramBlue, RoyalBlue))
+                            Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
                         } else {
                             Brush.horizontalGradient(
-                                listOf(TelegramBlue.copy(alpha = 0.72f), RoyalBlue.copy(alpha = 0.72f))
+                                listOf(CyanGlowStart.copy(alpha = 0.78f), CyanGlowEnd.copy(alpha = 0.78f))
                             )
                         }
                     )
                     .border(
                         1.dp,
-                        if (!withdrawalsEnabled || hasActiveRequest) colors.border else Color.Transparent,
-                        RoundedCornerShape(12.dp)
+                        if (!isActiveAction) colors.border else PureWhite.copy(alpha = 0.3f),
+                        btnShape
                     )
                     .clickable(enabled = !busy) { onWithdrawClick(tier) }
                     .testTag("withdraw_btn_${tier.id}")
@@ -429,8 +421,8 @@ fun PayoutTierCard(
                         hasActiveRequest -> "Pending"
                         else -> "Withdraw"
                     },
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (!withdrawalsEnabled || hasActiveRequest) colors.textMuted else PureWhite,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = if (!isActiveAction) colors.textMuted else DeepNavyInk,
                     maxLines = 1
                 )
             }
@@ -463,9 +455,9 @@ fun PayoutConfirmDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isRedeem) {
-                    GooglePlayPrismIcon(size = 36.dp)
+                    GooglePlayPrismIcon(size = 38.dp)
                 } else {
-                    UpiCashBadgeIcon(size = 36.dp)
+                    UpiCashBadgeIcon(size = 38.dp)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column {
@@ -477,7 +469,7 @@ fun PayoutConfirmDialog(
                     Text(
                         text = "%,d Coins will be reserved".format(tier.coins),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.accent
+                        color = CyanHighlight
                     )
                 }
             }
@@ -488,7 +480,7 @@ fun PayoutConfirmDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.subtleSurface)
+                        .background(colors.inputSurface)
                         .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 ) {
@@ -543,7 +535,7 @@ fun PayoutConfirmDialog(
             ) {
                 Text(
                     text = "Confirm Withdraw",
-                    color = if (canConfirm) TelegramBlue else colors.textMuted,
+                    color = if (canConfirm) CyanHighlight else colors.textMuted,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -586,8 +578,9 @@ fun WalletSuccessDialog(
                     scaleY = cardScale
                 }
                 .testTag("wallet_success_dialog"),
+            cornerRadius = 20.dp,
             elevated = true,
-            accentGlow = TelegramBlue,
+            accentGlow = CyanHighlight,
             contentPadding = PaddingValues(24.dp)
         ) {
             Column(
@@ -602,20 +595,20 @@ fun WalletSuccessDialog(
                         modifier = Modifier
                             .size(74.dp)
                             .clip(CircleShape)
-                            .background(colors.accentTint)
-                            .border(1.5.dp, colors.accentBorder, CircleShape)
+                            .background(CyanBadgeFill)
+                            .border(1.5.dp, CyanBadgeBorder, CircleShape)
                     )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(56.dp)
                             .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(TelegramBlue, RoyalBlue)))
+                            .background(Brush.linearGradient(listOf(CyanGlowStart, CyanGlowEnd)))
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = "Success",
-                            tint = PureWhite,
+                            tint = DeepNavyInk,
                             modifier = Modifier.size(32.dp)
                         )
                     }
@@ -637,13 +630,13 @@ fun WalletSuccessDialog(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 28.sp,
-                            color = colors.statusPositiveFg
+                            color = CyanHighlight
                         )
                         Spacer(Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(colors.subtleSurface)
+                                .background(colors.inputSurface)
                                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -677,13 +670,13 @@ fun WalletSuccessDialog(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 26.sp,
-                            color = colors.accent
+                            color = CyanHighlight
                         )
                         Spacer(Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(colors.subtleSurface)
+                                .background(colors.inputSurface)
                                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -718,13 +711,13 @@ fun WalletSuccessDialog(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 26.sp,
-                            color = colors.accent
+                            color = CyanHighlight
                         )
                         Spacer(Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(colors.subtleSurface)
+                                .background(colors.inputSurface)
                                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -784,7 +777,7 @@ fun WithdrawalHistoryCard(
     val statusNorm = wd.status.uppercase()
     val cardAccent = when (statusNorm) {
         "COMPLETED", "PAID" -> colors.statusPositiveFg
-        "APPROVED", "PROCESSING" -> TelegramBlue
+        "APPROVED", "PROCESSING" -> CyanHighlight
         "REJECTED" -> colors.statusNegativeFg
         else -> BorderGrey
     }
@@ -793,6 +786,7 @@ fun WithdrawalHistoryCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("withdrawal_card_${wd.id}"),
+        cornerRadius = 18.dp,
         contentPadding = PaddingValues(14.dp),
         accentGlow = cardAccent
     ) {
@@ -810,9 +804,9 @@ fun WithdrawalHistoryCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     if (wd.isRedeemCode) {
-                        GooglePlayPrismIcon(size = 38.dp)
+                        GooglePlayPrismIcon(size = 40.dp)
                     } else {
-                        UpiCashBadgeIcon(size = 38.dp)
+                        UpiCashBadgeIcon(size = 40.dp)
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -852,7 +846,7 @@ fun WithdrawalHistoryCard(
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = colors.accent
+                        color = CyanHighlight
                     )
                     Spacer(Modifier.height(4.dp))
                     GlassStatusPill(
@@ -910,7 +904,7 @@ fun WithdrawalHistoryCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(colors.cardSurface)
+                            .background(colors.inputSurface)
                             .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -928,8 +922,10 @@ fun WithdrawalHistoryCard(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(TelegramBlue)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
+                                )
                                 .clickable {
                                     clipboard.setText(AnnotatedString(deliveredCode))
                                     onCopyCode(deliveredCode)
@@ -940,14 +936,14 @@ fun WithdrawalHistoryCard(
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Copy Code",
-                                tint = PureWhite,
+                                tint = DeepNavyInk,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "Copy Code",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = PureWhite
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = DeepNavyInk
                             )
                         }
                     }
@@ -981,14 +977,14 @@ fun WithdrawalHistoryCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(colors.accentTint)
-                        .border(1.dp, colors.accentBorder, RoundedCornerShape(10.dp))
+                        .background(CyanBadgeFill)
+                        .border(1.dp, CyanBadgeBorder, RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Verified,
                         contentDescription = "Payment Reference",
-                        tint = colors.accent,
+                        tint = CyanHighlight,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -1034,8 +1030,9 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("redeem_history_${item.id}"),
+        cornerRadius = 16.dp,
         contentPadding = PaddingValues(14.dp),
-        accentGlow = TelegramBlue
+        accentGlow = CyanHighlight
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1046,21 +1043,12 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentTint)
-                        .border(1.dp, colors.accentBorder, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ConfirmationNumber,
-                        contentDescription = "Redeemed code",
-                        tint = colors.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                CyanFeatureIconBadge(
+                    icon = Icons.Rounded.ConfirmationNumber,
+                    contentDescription = "Redeemed code",
+                    size = 38.dp,
+                    iconSize = 20.dp
+                )
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
@@ -1083,7 +1071,7 @@ fun RedeemHistoryCard(item: RedeemRedemption) {
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = colors.statusPositiveFg
+                    color = CyanHighlight
                 )
                 Spacer(Modifier.height(2.dp))
                 GlassStatusPill(label = "CREDITED", statusType = "CREDITED")
@@ -1103,7 +1091,7 @@ fun WalletStatTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.subtleSurface)
+            .background(colors.inputSurface)
             .border(1.dp, colors.border, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {

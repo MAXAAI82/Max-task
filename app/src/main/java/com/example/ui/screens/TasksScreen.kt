@@ -18,12 +18,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AppSettings
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskSubmission
+import com.example.ui.components.CyanFeatureIconBadge
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassEmptyState
 import com.example.ui.components.GlassPrimaryButton
@@ -63,10 +62,15 @@ import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.GlassTextField
 import com.example.ui.components.TelegramSearchBar
 import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.CyanBadgeBorder
+import com.example.ui.theme.CyanBadgeFill
+import com.example.ui.theme.CyanBadgeText
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
+import com.example.ui.theme.DeepNavyInk
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.PureWhite
-import com.example.ui.theme.TelegramBlue
 
 @Composable
 fun TasksScreen(
@@ -104,7 +108,7 @@ fun TasksScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("tasks_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header", contentType = "header") {
@@ -122,7 +126,7 @@ fun TasksScreen(
             }
         }
 
-        // Telegram-Style Pill Search Bar
+        // Sleek Pill Search Bar
         item(key = "search_bar", contentType = "search") {
             TelegramSearchBar(
                 query = searchQuery,
@@ -160,10 +164,16 @@ fun TasksScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (selected) TelegramBlue else colors.cardSurface)
+                            .background(
+                                brush = if (selected) {
+                                    Brush.horizontalGradient(listOf(CyanGlowStart, CyanGlowEnd))
+                                } else {
+                                    Brush.horizontalGradient(listOf(CyanBadgeFill, CyanBadgeFill))
+                                }
+                            )
                             .border(
                                 1.dp,
-                                if (selected) TelegramBlue else colors.border,
+                                if (selected) CyanGlowStart else colors.border,
                                 RoundedCornerShape(50)
                             )
                             .clickable { selectedCategory = cat }
@@ -173,9 +183,9 @@ fun TasksScreen(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = FontWeight.Bold
                             ),
-                            color = if (selected) PureWhite else colors.textSecondary
+                            color = if (selected) DeepNavyInk else CyanBadgeText
                         )
                     }
                 }
@@ -206,7 +216,8 @@ fun TasksScreen(
                 }
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    accentGlow = if (task.category == "FEATURED" || task.category == "DAILY") TelegramBlue else BorderGrey
+                    cornerRadius = 20.dp,
+                    accentGlow = if (task.category == "FEATURED" || task.category == "DAILY") CyanHighlight else BorderGrey
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -218,21 +229,12 @@ fun TasksScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentTint)
-                                        .border(1.dp, colors.accentBorder, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = taskIcon,
-                                        contentDescription = task.category,
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                CyanFeatureIconBadge(
+                                    icon = taskIcon,
+                                    contentDescription = task.category,
+                                    size = 38.dp,
+                                    iconSize = 19.dp
+                                )
                                 GlassStatusPill(label = task.category, statusType = task.category)
                                 if (submission != null) {
                                     GlassStatusPill(label = submission.status, statusType = submission.status)
@@ -241,8 +243,8 @@ fun TasksScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(colors.accentTint)
-                                    .border(1.dp, colors.accentBorder, RoundedCornerShape(50))
+                                    .background(CyanBadgeFill)
+                                    .border(1.dp, CyanBadgeBorder, RoundedCornerShape(50))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
@@ -250,7 +252,7 @@ fun TasksScreen(
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
-                                    color = colors.accent
+                                    color = CyanBadgeText
                                 )
                             }
                         }
@@ -274,16 +276,16 @@ fun TasksScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.subtleSurface)
-                                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.inputSurface)
+                                .border(1.dp, colors.border, RoundedCornerShape(14.dp))
                                 .padding(12.dp)
                         ) {
                             Column {
                                 Text(
                                     text = "INSTRUCTIONS",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.accent
+                                    color = CyanHighlight
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
@@ -323,7 +325,7 @@ fun TasksScreen(
                                         Text(
                                             text = "Admin Note: ${submission.adminNote}",
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = colors.accent
+                                            color = CyanHighlight
                                         )
                                     }
                                 }
@@ -343,7 +345,7 @@ fun TasksScreen(
                                 GlassSecondaryButton(
                                     text = "Open Link",
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    accentColor = colors.textPrimary,
+                                    accentColor = CyanBadgeText,
                                     testTagName = "open_task_link_${task.id}",
                                     onClick = {
                                         runCatching {
@@ -426,7 +428,7 @@ private fun SubmitTaskProofDialog(
                 Text(
                     "${task.title} (+${task.rewardCoins} coins)",
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.accent
+                    color = CyanHighlight
                 )
             }
         },
@@ -451,7 +453,7 @@ private fun SubmitTaskProofDialog(
                 GlassSecondaryButton(
                     text = if (selectedImageLabel != null) "Attached: $selectedImageLabel" else "Attach Proof Screenshot (Photo Picker)",
                     icon = Icons.Rounded.AddPhotoAlternate,
-                    accentColor = TelegramBlue,
+                    accentColor = CyanBadgeText,
                     testTagName = "attach_proof_photo_button",
                     onClick = {
                         photoPickerLauncher.launch(
@@ -475,7 +477,7 @@ private fun SubmitTaskProofDialog(
                 },
                 modifier = Modifier.testTag("confirm_submit_proof_button")
             ) {
-                Text("Submit Proof", color = colors.accent, fontWeight = FontWeight.Bold)
+                Text("Submit Proof", color = CyanHighlight, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

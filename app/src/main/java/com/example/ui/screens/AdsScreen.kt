@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +55,7 @@ import com.example.data.ads.UnityAdsManager
 import com.example.data.ads.UnitySdkInitState
 import com.example.data.model.AdClaim
 import com.example.data.model.AppSettings
+import com.example.ui.components.CyanFeatureIconBadge
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassEmptyState
 import com.example.ui.components.GlassPrimaryButton
@@ -64,11 +64,13 @@ import com.example.ui.components.GlassSectionHeader
 import com.example.ui.components.GlassStatusPill
 import com.example.ui.components.UnityBannerAdView
 import com.example.ui.theme.BorderGrey
+import com.example.ui.theme.CyanBadgeText
+import com.example.ui.theme.CyanGlowEnd
+import com.example.ui.theme.CyanGlowStart
+import com.example.ui.theme.CyanHighlight
 import com.example.ui.theme.MaxTaskTheme
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RoyalBlue
-import com.example.ui.theme.SkyBlueSoft
-import com.example.ui.theme.TelegramBlue
+import com.example.ui.theme.NavyInputSurface
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -137,7 +139,7 @@ fun AdsScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("ads_screen_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "header", contentType = "header") {
@@ -179,11 +181,12 @@ fun AdsScreen(
                     accentGlow = colors.statusWarningFg
                 ) {
                     Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            imageVector = Icons.Rounded.Warning,
+                        CyanFeatureIconBadge(
+                            icon = Icons.Rounded.Warning,
                             contentDescription = "Unity Test Mode active",
-                            tint = colors.statusWarningFg,
-                            modifier = Modifier.size(22.dp)
+                            size = 38.dp,
+                            iconSize = 20.dp,
+                            tint = colors.statusWarningFg
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -205,13 +208,13 @@ fun AdsScreen(
 
         if (needsRestart) {
             item(key = "unity_restart_notice", contentType = "notice") {
-                GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = TelegramBlue) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = CyanHighlight) {
                     Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
+                        CyanFeatureIconBadge(
+                            icon = Icons.Rounded.Info,
                             contentDescription = "Restart required",
-                            tint = colors.accent,
-                            modifier = Modifier.size(20.dp)
+                            size = 36.dp,
+                            iconSize = 18.dp
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
@@ -228,8 +231,9 @@ fun AdsScreen(
         item(key = "ads_gauge_card", contentType = "gauge") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                elevated = true,
-                accentGlow = TelegramBlue
+                cornerRadius = 20.dp,
+                elevated = false,
+                accentGlow = CyanHighlight
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -239,13 +243,12 @@ fun AdsScreen(
                         modifier = Modifier.size(176.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val trackColor = colors.subtleSurface
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val strokeWidth = 14.dp.toPx()
                             val inset = strokeWidth / 2f
                             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                             drawArc(
-                                color = trackColor,
+                                color = NavyInputSurface,
                                 startAngle = 0f,
                                 sweepAngle = 360f,
                                 useCenter = false,
@@ -255,7 +258,7 @@ fun AdsScreen(
                             )
                             drawArc(
                                 brush = Brush.sweepGradient(
-                                    listOf(TelegramBlue, SkyBlueSoft, RoyalBlue, TelegramBlue)
+                                    listOf(CyanGlowStart, CyanBadgeText, CyanGlowEnd, CyanGlowStart)
                                 ),
                                 startAngle = -90f,
                                 sweepAngle = 360f * animatedProgress,
@@ -269,7 +272,7 @@ fun AdsScreen(
                             Text(
                                 text = "$completedToday / $dailyLimit",
                                 fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 fontSize = 30.sp,
                                 color = colors.textPrimary
                             )
@@ -282,7 +285,7 @@ fun AdsScreen(
                             Text(
                                 text = if (isTestMode) "0 coins (Test Mode)" else "+${settings.rewardPerAd} coins / ad",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isTestMode) colors.statusWarningFg else colors.accent
+                                color = if (isTestMode) colors.statusWarningFg else CyanHighlight
                             )
                         }
                     }
@@ -304,7 +307,7 @@ fun AdsScreen(
                             if (isTestMode) {
                                 "Unity Test Rewarded Ad Ready (${rewardedAdState.placementId}) — no real coins credited" to colors.statusWarningFg
                             } else {
-                                "Unity Rewarded Ad Ready (${rewardedAdState.placementId}) — watch to completion to earn" to colors.accent
+                                "Unity Rewarded Ad Ready (${rewardedAdState.placementId}) — watch to completion to earn" to CyanHighlight
                             }
                         rewardedAdState is UnityAdLoadState.Unavailable ->
                             rewardedAdState.reason to colors.statusWarningFg
@@ -317,7 +320,7 @@ fun AdsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(colors.inputSurface)
-                            .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                             .padding(12.dp)
                     ) {
                         Text(
@@ -371,7 +374,7 @@ fun AdsScreen(
                     GlassSecondaryButton(
                         text = "Reload Unity Ads Inventory",
                         icon = Icons.Rounded.Refresh,
-                        accentColor = TelegramBlue,
+                        accentColor = CyanBadgeText,
                         enabled = (settings.adsEnabled || settings.interstitialAdsEnabled) &&
                             rewardedAdState !is UnityAdLoadState.Loading,
                         testTagName = "reload_ad_button",
@@ -385,24 +388,36 @@ fun AdsScreen(
         // Unity Interstitial Ad Card (BP_Interstitial_Android)
         if (settings.interstitialAdsEnabled) {
             item(key = "unity_interstitial_card", contentType = "interstitial") {
-                GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = BorderGrey) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Unity Interstitial Ad",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.textPrimary
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                CyanFeatureIconBadge(
+                                    icon = Icons.Rounded.Slideshow,
+                                    contentDescription = "Unity Interstitial Ad",
+                                    size = 40.dp,
+                                    iconSize = 20.dp
                                 )
-                                Text(
-                                    text = "Placement: $effectiveInterstitialId • Display only (0 coins)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textSecondary
-                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Unity Interstitial Ad",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "Placement: $effectiveInterstitialId • Display only",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
                             }
                             GlassStatusPill(
                                 label = when (interstitialAdState) {
@@ -436,7 +451,7 @@ fun AdsScreen(
                                 "Interstitial Not Loaded"
                             },
                             icon = Icons.Rounded.Slideshow,
-                            accentColor = TelegramBlue,
+                            accentColor = CyanBadgeText,
                             enabled = interstitialAdState is UnityAdLoadState.Ready && activity != null && !actionBusy,
                             testTagName = "show_interstitial_ad_button",
                             onClick = {
@@ -473,15 +488,15 @@ fun AdsScreen(
 
         // Instant Unity Reward Verification Transparency Card
         item(key = "ad_security_info", contentType = "info") {
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentGlow = BorderGrey) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        imageVector = Icons.Rounded.Verified,
+                    CyanFeatureIconBadge(
+                        icon = Icons.Rounded.Verified,
                         contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(22.dp)
+                        size = 40.dp,
+                        iconSize = 20.dp
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
                             text = "Unity Ads Completion Verification",
@@ -525,8 +540,9 @@ fun AdsScreen(
                 val isVerifiedOrCredited = claim.status == "VERIFIED" || claim.status == "CREDITED"
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
                     contentPadding = PaddingValues(14.dp),
-                    accentGlow = if (isVerifiedOrCredited) TelegramBlue else BorderGrey
+                    accentGlow = if (isVerifiedOrCredited) CyanHighlight else BorderGrey
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -560,7 +576,7 @@ fun AdsScreen(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = if (isVerifiedOrCredited) colors.statusPositiveFg else colors.textPrimary
+                            color = if (isVerifiedOrCredited) CyanHighlight else colors.textPrimary
                         )
                     }
                 }
